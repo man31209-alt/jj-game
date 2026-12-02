@@ -7,10 +7,12 @@ A phone platformer. JJ got web powers. Race across the city rooftops, swing over
 Open the link on your phone, turn it sideways, and use **Add to Home Screen**. After the first visit it works offline.
 
 ## Controls
-- **JUMP**: hop (also jumps off a web or a wall)
+- **Tap anywhere** or **JUMP**: hop (also jumps off a web or a wall). A tap a moment early or late still counts.
 - **SWING (hold)**: shoot a web up ahead and swing; let go to fly
 - **WEB SHOT**: stops robots and drones (aims itself)
 - Land on a robot to bop it. Run into a tall building to climb it.
+- Grab the floating hearts to get a heart back.
+- The speaker button turns sound on and off.
 - Keyboard: Space/Up jump, S or Shift swing, F shoot, P pause
 
 ## Levels
