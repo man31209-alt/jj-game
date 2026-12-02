@@ -1,0 +1,27 @@
+# JJ: Web Jumper
+
+A phone platformer. JJ got web powers. Race across the city rooftops, swing over the gaps, climb the walls and stop the Gloom Gang's robots.
+
+**Play:** https://man31209-alt.github.io/jj-game/
+
+Open the link on your phone, turn it sideways, and use **Add to Home Screen**. After the first visit it works offline.
+
+## Controls
+- **JUMP**: hop (also jumps off a web or a wall)
+- **SWING (hold)**: shoot a web up ahead and swing; let go to fly
+- **WEB SHOT**: stops robots and drones (aims itself)
+- Land on a robot to bop it. Run into a tall building to climb it.
+- Keyboard: Space/Up jump, S or Shift swing, F shoot, P pause
+
+## Levels
+1. Morning Rooftops
+2. Sunset Skyline
+3. Night Showdown
+
+The best score is saved on the phone.
+
+## Files
+- `index.html`: the whole game (code, drawing, screens)
+- `sw.js` + `manifest.webmanifest` + `icon.svg`: offline play and home-screen install. Bump the cache name in `sw.js` (`jj-vNN`) on every update.
+
+All code and art are original and drawn in code.
