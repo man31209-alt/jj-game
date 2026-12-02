@@ -37,6 +37,13 @@
     box-shadow:0 5px 0 #8a1020}
   .btn.blue{background:#2a6cff;box-shadow:0 5px 0 #173b8f}
   .hidden{display:none!important}
+  #hoodiePick{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;font-weight:800}
+  #hoodies{display:flex;gap:8px}
+  .swatch{width:58px;height:44px;border-radius:12px;border:3px solid #fff5;color:#fff;font-weight:900;font-size:12px;
+    text-shadow:0 1px 2px #0009;line-height:1.05;padding:0}
+  .swatch.sel{border-color:#fff;box-shadow:0 0 0 3px #ffd23f}
+  .swatch.locked{filter:grayscale(.85) brightness(.6)}
+  .screen{overflow-y:auto}
   #rotate{position:fixed;top:50px;left:0;right:0;text-align:center;font-size:14px;opacity:.85;pointer-events:none}
 </style>
 </head>
@@ -55,9 +62,10 @@
 
 <div id="title" class="screen">
   <h1>JJ: Web Jumper</h1>
-  <p>JJ got web powers! Race across the city rooftops, swing over the gaps, climb the walls and web up the Gloom Gang's robots.</p>
-  <p style="font-size:14px;opacity:.8">Tap anywhere or JUMP to hop &middot; grab hearts &middot; hold SWING to swing on a web &middot; WEB SHOT to stop robots &middot; land on robots to bop them<br>Keyboard: Space/&uarr; jump &middot; S or Shift swing &middot; F shoot</p>
+  <p>The Gloom Gang trapped kittens in web bubbles all over the city! Help JJ race across the rooftops, jump to rescue them and bop the robots.</p>
+  <p style="font-size:13px;opacity:.8">Tap anywhere to jump &middot; hold SWING to swing &middot; WEB SHOT stops robots &middot; land on robots to bop them &middot; coins unlock new hoodies<br>Keyboard: Space jump &middot; S swing &middot; F shoot</p>
   <p id="best"></p>
+  <div id="hoodiePick"><span>JJ's hoodie:</span><div id="hoodies"></div></div>
   <button class="btn" id="startBtn">PLAY</button>
 </div>
 <div id="msg" class="screen hidden">
@@ -98,6 +106,18 @@ let state = 'title', level = 0, score = 0, hearts = MAXH, best = +(localStorage.
 let P, buildings, enemies, tokens, shots, parts, camX, time, inv, endX, skyline;
 const keys = {jump:false, swing:false, shoot:false};
 let jumpQueued = false, shootQueued = false, shootCd = 0, jumpBuf = 0, heartsUp = [];
+let kittens = [], saved = 0, pops = [], winT = 0, shake = 0;
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+let coinsTotal = load('jj_coins', 0), stars = load('jj_stars', [0, 0, 0]), hoodie = load('jj_hoodie', 0);
+const HOODIES = [
+  {name:'Blue',   c:'#2a6cff', d:'#1d4fc4', need:0},
+  {name:'Green',  c:'#22b45a', d:'#178040', need:80},
+  {name:'Orange', c:'#ff8a1f', d:'#c9640c', need:200},
+  {name:'Pink',   c:'#ff5fa8', d:'#d63c84', need:350},
+  {name:'Gold',   c:'#f5c518', d:'#c99a00', need:550},
+];
+if (!HOODIES[hoodie] || coinsTotal < HOODIES[hoodie].need) hoodie = 0;
 
 // ---------- sound (tiny beeps made in code, no files) ----------
 let actx = null, muted = localStorage.getItem('jj_mute') === '1';
@@ -109,6 +129,7 @@ const SND = {
   bop:   [['square',  520, 120, 0.16, 0.08]],
   hurt:  [['sawtooth',260, 70, 0.32, 0.08]],
   heart: [['sine', 660, 660, 0.09, 0.08, 0], ['sine', 880, 880, 0.09, 0.08, 0.09], ['sine', 1320, 1320, 0.14, 0.08, 0.18]],
+  kitten:[['sine', 1200, 1600, 0.08, 0.07, 0], ['sine', 1500, 1900, 0.1, 0.07, 0.1]],
   win:   [['square', 523, 523, 0.12, 0.05, 0], ['square', 659, 659, 0.12, 0.05, 0.12], ['square', 784, 784, 0.12, 0.05, 0.24], ['square', 1046, 1046, 0.3, 0.05, 0.36]],
 };
 function snd(name){
@@ -121,6 +142,31 @@ function snd(name){
       o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
     } } catch (e) {}
 }
+
+// ---------- music: a short bouncy loop (original tune), faster each level ----------
+const MEL = [0,4,7,12, 9,7,4,7, 5,9,12,9, 7,4,2,4, 0,4,7,12, 14,12,9,7, 5,4,2,4, 0,null,0,null];
+const BASS = [0, 0, 5, 7, 0, -3, 5, 7];
+const MUSIC = [{root:392, bpm:150}, {root:349, bpm:160}, {root:330, bpm:172}];
+let musStep = 0, musNext = 0;
+function tone(type, f, t, dur, vol){
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+setInterval(() => {
+  if (!actx || muted || state !== 'play' || document.hidden){ musNext = 0; return; }
+  try {
+    const m = MUSIC[level] || MUSIC[0], stepLen = 60 / m.bpm / 2;
+    if (musNext < actx.currentTime) musNext = actx.currentTime + 0.05;
+    while (musNext < actx.currentTime + 0.2){
+      const n = MEL[musStep % MEL.length];
+      if (n !== null) tone('square', m.root * Math.pow(2, n / 12), musNext, stepLen * 0.9, 0.022);
+      if (musStep % 4 === 0) tone('triangle', m.root / 2 * Math.pow(2, BASS[(musStep / 4) % BASS.length] / 12), musNext, stepLen * 3.5, 0.07);
+      musNext += stepLen; musStep++;
+    }
+  } catch (e) {}
+}, 60);
 
 function rnd(a,b){ return a + Math.random() * (b - a); }
 
@@ -155,6 +201,12 @@ function buildLevel(i){
     const b = buildings.find(bb => bb.x > L.len * f && bb.w > 200);
     if (b) heartsUp.push({x: b.x + b.w * 0.4, y: b.top - 40, got:false});
   }
+  // three kittens stuck in web bubbles: jump to rescue them
+  kittens = []; saved = 0;
+  for (const f of [0.22, 0.5, 0.78]){
+    const b = buildings.find(bb => bb.x > L.len * f && bb.w > 180 && bb.top >= 165 && !heartsUp.some(h => h.x > bb.x && h.x < bb.x + bb.w));
+    if (b) kittens.push({x: b.x + b.w * 0.5, y: b.top - 90, got:false, t: rnd(0, 6)});   // at the top of a normal jump
+  }
   for (let dx = 900; dx < L.len; dx += L.drone * rnd(0.8, 1.3)) enemies.push({type:'drone', x: dx, by: rnd(L.droneY[0], L.droneY[1]), t: rnd(0, 6), alive:true});
   skyline = [];
   for (let sx = 0; sx < 3000; sx += rnd(40, 90)) skyline.push({x:sx, w:rnd(35,80), h:rnd(60,170), layer: Math.random() < 0.5 ? 0 : 1});
@@ -167,7 +219,7 @@ function resetPlayer(x, y){
 function startLevel(i){
   level = i; buildLevel(i);
   resetPlayer(60, 250 - 17);
-  camX = 0; time = 0; inv = 0; jumpBuf = 0; jumpQueued = shootQueued = false;
+  camX = 0; time = 0; inv = 0; jumpBuf = 0; jumpQueued = shootQueued = false; winT = 0; shake = 0; pops = [];
   keys.jump = keys.swing = keys.shoot = false;
   for (const id of ['bJump','bShoot','bSwing']) $(id).classList.remove('on');
   state = 'play';
@@ -211,6 +263,8 @@ function update(dt){
   const L = LEVELS[level];
   time += dt; if (inv > 0) inv -= dt; if (shootCd > 0) shootCd -= dt;
   const prevBottom = P.y + P.hh, prevRight = P.x + P.hw;
+  if (shake > 0) shake -= dt;
+  if (winT > 0){ jumpQueued = false; jumpBuf = 0; shootQueued = false; }   // victory dance: no controls
 
   // jump (a press counts for a moment, and JJ can still jump just after running off an edge)
   if (jumpQueued){ jumpQueued = false; jumpBuf = 0.18; }
@@ -221,7 +275,7 @@ function update(dt){
   }
   if (P.coyote > 0) P.coyote -= dt;
   // swing
-  if (keys.swing && !P.swing && !P.climb){
+  if (keys.swing && winT <= 0 && !P.swing && !P.climb){
     if (P.ground){ P.vy = JUMP_V * 0.75; P.ground = false; }
     const ax = P.x + 150, ay = 18;
     if (P.y > ay + 60) P.swing = {ax, ay, len: Math.hypot(P.x - ax, P.y - ay)};
@@ -244,7 +298,7 @@ function update(dt){
     if (P.swing){
       P.vx += 160 * dt;   // little forward pump while swinging
     } else if (P.ground){
-      P.vx += (L.speed - P.vx) * Math.min(1, 4 * dt);
+      P.vx += ((winT > 0 ? 0 : L.speed) - P.vx) * Math.min(1, 4 * dt);
     } else if (P.vx > L.speed){
       P.vx -= 60 * dt;
     }
@@ -256,7 +310,7 @@ function update(dt){
         const vr = P.vx * nx + P.vy * ny; if (vr > 0){ P.vx -= vr * nx; P.vy -= vr * ny; } }
       if (P.y < s.ay + 45) { P.swing = null; }          // swung all the way up: let go
     }
-    P.vx = Math.max(P.vx, 40);
+    P.vx = Math.max(P.vx, winT > 0 ? 0 : 40);
     // buildings
     P.ground = false;
     for (const b of buildings){
@@ -301,24 +355,41 @@ function update(dt){
   }
   shots = shots.filter(s => s.life > 0);
   // tokens
-  for (const t of tokens) if (!t.got && Math.abs(t.x - P.x) < 18 && Math.abs(t.y - P.y) < 24){ t.got = true; score += 10; burst(t.x, t.y, '#ffd23f', 6); snd('coin'); }
+  for (const t of tokens) if (!t.got && Math.abs(t.x - P.x) < 18 && Math.abs(t.y - P.y) < 24){ t.got = true; score += 10; coinsTotal++; burst(t.x, t.y, '#ffd23f', 6); snd('coin');
+    popText(t.x, t.y - 10, '+10', '#ffd23f', 13); }
   for (const h of heartsUp) if (!h.got && Math.abs(h.x - P.x) < 20 && Math.abs(h.y - P.y) < 26){ h.got = true; burst(h.x, h.y, '#ff3b4f', 12); snd('heart');
-    if (hearts < MAXH) hearts++; else score += 50; }
-  // particles
-  for (const p of parts){ p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; }
+    if (hearts < MAXH){ hearts++; popText(h.x, h.y - 16, '+1 ♥', '#ff5a6e', 20); } else { score += 50; popText(h.x, h.y - 16, '+50', '#ffd23f', 18); } }
+  for (const k of kittens) if (!k.got && Math.abs(k.x - P.x) < 30 && Math.abs(k.y + 2 - P.y) < 38){ k.got = true; saved++; score += 100;
+    k.fx = k.x; k.fy = k.y; k.fvy = -260; burst(k.x, k.y, '#ffffff', 16); burst(k.x, k.y, '#ff9fd0', 10); snd('kitten');
+    popText(k.x, k.y - 26, 'SAVED!', '#7dffb0', 24); }
+  for (const k of kittens) if (k.got && k.fy !== undefined){ k.fvy += 700 * dt; k.fy += k.fvy * dt; k.fx += 60 * dt; }
+  // particles and pop-up words
+  for (const p of parts){ p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.conf ? 120 : 600) * dt; p.life -= dt; }
   parts = parts.filter(p => p.life > 0);
+  for (const p of pops){ p.y -= 45 * dt; p.life -= dt; }
+  pops = pops.filter(p => p.life > 0);
 
   camX += ((P.x - viewW * 0.25) - camX) * Math.min(1, 6 * dt);
 
-  if (P.x > endX && P.ground){ levelDone(); }
+  // reach the flag: victory dance with confetti, then the level-clear screen
+  if (winT > 0){ winT -= dt;
+    if (Math.random() < dt * 30) confetti();
+    if (winT <= 0){ updHud(); levelDone(); return; }
+  } else if (P.x > endX && P.ground){ winT = 2; snd('win'); popText(P.x, P.y - 50, 'YOU DID IT!', '#ffd23f', 30, 2); for (let i = 0; i < 25; i++) confetti(); }
   updHud();
 }
 
-function pop(e, pts){ e.alive = false; score += pts; snd('bop'); burst(e.bx, e.byy, '#ffffff', 14); burst(e.bx, e.byy, '#9b5cff', 8); }
+const BOP_WORDS = ['BOP!', 'POW!', 'BONK!', 'ZAP!', 'WHAM!'];
+function pop(e, pts, word){ e.alive = false; score += pts; snd('bop'); burst(e.bx, e.byy, '#ffffff', 14); burst(e.bx, e.byy, '#9b5cff', 8);
+  popText(e.bx, e.byy - 22, word || BOP_WORDS[Math.floor(Math.random() * BOP_WORDS.length)], '#fff35c', 22); }
 function burst(x, y, col, n){ for (let i = 0; i < n; i++) parts.push({x, y, vx: rnd(-160,160), vy: rnd(-260,40), life: rnd(0.3,0.7), col}); }
+function popText(x, y, text, col, size, life = 0.9){ pops.push({x, y, text, col, size, life, max: life}); }
+const CONF = ['#ff3b4f','#ffd23f','#2a6cff','#22b45a','#ff8a1f','#ff5fa8','#ffffff'];
+function confetti(){ parts.push({x: camX + rnd(0, viewW), y: rnd(20, 60), vx: rnd(-40, 40), vy: rnd(20, 90), life: rnd(1.4, 2.2), col: CONF[Math.floor(Math.random() * CONF.length)], conf:true, rot: rnd(0, 6)}); }
 function hurt(fell){
+  if (winT > 0) return;
   if (inv > 0 && !fell) return;
-  hearts--; inv = 1.6; burst(P.x, P.y, '#ff3b4f', 10); snd('hurt');
+  hearts--; inv = 1.6; shake = 0.25; burst(P.x, P.y, '#ff3b4f', 10); snd('hurt'); popText(P.x, P.y - 30, 'OUCH!', '#ff8a9a', 18);
   if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(120);
   if (hearts <= 0) gameOver();
 }
@@ -335,21 +406,47 @@ function msg(title, text, b1, f1, b2, f2){
 function hideMsg(){ $('msg').classList.add('hidden'); }
 function saveBest(){ if (score > best){ best = score; localStorage.setItem('jj_best', best); return true; } return false; }
 
+// coins are kept between games and unlock new hoodie colours
+let coinsAtStart = coinsTotal;
+function saveCoins(){
+  save('jj_coins', coinsTotal);
+  const fresh = HOODIES.filter(h => h.need > coinsAtStart && h.need <= coinsTotal);
+  coinsAtStart = coinsTotal;
+  return fresh.length ? `<br><span style="color:#ffd23f;font-weight:900">New hoodie unlocked: ${fresh.map(h => h.name).join(', ')}!</span> Pick it on the menu.` : '';
+}
+const starLine = n => `<span style="font-size:34px;letter-spacing:4px">${'⭐'.repeat(n)}<span style="opacity:.25">${'⭐'.repeat(3 - n)}</span></span>`;
 function levelDone(){
-  score += hearts * 50; snd('win');
+  score += hearts * 50;
+  if (saved > (stars[level] || 0)){ stars[level] = saved; save('jj_stars', stars); }
+  const kit = `${starLine(saved)}<br>Kittens rescued: <b>${saved} of 3</b>${saved === 3 ? ' &ndash; all of them!' : ''}`;
+  const unlock = saveCoins();
   if (level + 1 < LEVELS.length){
-    msg('Level clear!', `${LEVELS[level].name} is safe.<br>Score: <b>${score}</b>`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
+    msg('Level clear!', `${kit}<br>${LEVELS[level].name} is safe. Score: <b>${score}</b>${unlock}`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
   } else {
     const nb = saveBest();
-    msg('City saved!', `JJ stopped the Gloom Gang!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
+    msg('City saved!', `${kit}<br>JJ stopped the Gloom Gang!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}${unlock}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
   }
 }
 function gameOver(){
-  const nb = saveBest();
+  const nb = saveBest(); saveCoins();
   msg('Oh no!', `JJ ran out of hearts on ${LEVELS[level].name}.<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`,
     'TRY THIS LEVEL', () => { hideMsg(); hearts = MAXH; score = Math.floor(score / 2); startLevel(level); }, 'MENU', toTitle);
 }
-function toTitle(){ hideMsg(); state = 'title'; showUI(false); $('best').textContent = best ? `Best score: ${best}` : ''; $('title').classList.remove('hidden'); }
+function toTitle(){ hideMsg(); saveCoins(); state = 'title'; showUI(false); refreshTitle(); $('title').classList.remove('hidden'); }
+function refreshTitle(){
+  const kit = stars.reduce((a, b) => a + b, 0);
+  $('best').innerHTML = (best ? `Best score: <b>${best}</b> &middot; ` : '') + `Kittens rescued: <b>${kit} of 9</b> &middot; Coins: <b>${coinsTotal}</b>`;
+  const box = $('hoodies'); box.innerHTML = '';
+  HOODIES.forEach((h, i) => {
+    const open = coinsTotal >= h.need, b = document.createElement('button');
+    b.className = 'swatch' + (i === hoodie ? ' sel' : '') + (open ? '' : ' locked');
+    b.style.background = h.c;
+    b.innerHTML = open ? h.name : `\u{1F512}<br><small>${h.need}</small>`;
+    b.title = open ? h.name : `Collect ${h.need} coins`;
+    b.onclick = () => { if (!open) return; hoodie = i; save('jj_hoodie', i); refreshTitle(); };
+    box.appendChild(b);
+  });
+}
 function newGame(){ score = 0; hearts = MAXH; startLevel(0); }
 function togglePause(){
   if (state === 'play') msg('Paused', '', 'KEEP PLAYING', () => { hideMsg(); state = 'play'; showUI(true); last = performance.now(); }, 'MENU', toTitle);
@@ -362,11 +459,11 @@ setMuteIcon();
 // make sure sound can start on phones after any button press
 for (const ev of ['touchstart','mousedown','keydown']) addEventListener(ev, audioOn, {passive:true});
 document.addEventListener('visibilitychange', () => { if (document.hidden) togglePause(); });
-$('best').textContent = best ? `Best score: ${best}` : '';
+refreshTitle();
 
 function updHud(){
   $('hearts').textContent = String.fromCharCode(0x2665).repeat(Math.max(0, hearts)) + String.fromCharCode(0x2661).repeat(Math.max(0, MAXH - hearts));
-  $('lvl').textContent = `${level + 1}. ${LEVELS[level].name}  ${Math.min(100, Math.floor(P.x / endX * 100))}%`;
+  $('lvl').textContent = `Level ${level + 1}  ${Math.min(100, Math.floor(P.x / endX * 100))}%   \u{1F431} ${saved}/3`;
   $('score').textContent = score;
 }
 
@@ -394,7 +491,7 @@ function draw(){
         ctx.fillRect(sx, base - s.h * (layer ? 0.8 : 1), s.w, H); } }
   }
 
-  ctx.save(); ctx.translate(-camX, 0);
+  ctx.save(); ctx.translate(-camX + (shake > 0 ? rnd(-4, 4) : 0), shake > 0 ? rnd(-3, 3) : 0);
   // buildings
   const BCOL = [['#3d4a7a','#2d3860'],['#6a4a5e','#523848'],['#4a6470','#384e58'],['#5e5a4a','#47443a']];
   for (const b of buildings){
@@ -426,6 +523,12 @@ function draw(){
     ctx.beginPath(); ctx.moveTo(0, 9); ctx.bezierCurveTo(-16, -2, -8, -14, 0, -5); ctx.bezierCurveTo(8, -14, 16, -2, 0, 9);
     ctx.fill(); ctx.stroke(); ctx.restore();
   }
+  // kittens in web bubbles (and the ones just saved, hopping away happily)
+  for (const k of kittens){
+    if (k.got){ if (k.fy !== undefined && k.fy < H + 40) drawKitten(k.fx, k.fy, false); continue; }
+    if (k.x < camX - 40 || k.x > camX + viewW + 40) continue;
+    drawKitten(k.x, k.y + Math.sin(time * 2.5 + k.t) * 4, true);
+  }
   // enemies
   for (const e of enemies){ if (!e.alive || e.bx === undefined || e.bx < camX - 40 || e.bx > camX + viewW + 40) continue;
     if (e.type === 'thug') drawBot(e.bx, e.byy, e.dir); else drawDrone(e.bx, e.byy);
@@ -438,8 +541,20 @@ function draw(){
     ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x - 18, s.y); ctx.lineTo(s.x, s.y); ctx.stroke(); }
   // player
   if (!(inv > 0 && Math.floor(time * 12) % 2)) drawJJ();
-  for (const p of parts){ ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.col; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  for (const p of parts){ ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.col;
+    if (p.conf){ ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot + time * 6); ctx.fillRect(-4, -2, 8, 4); ctx.restore(); }
+    else ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
   ctx.globalAlpha = 1;
+  // pop-up words: BOP!, +10, SAVED!
+  ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+  for (const p of pops){
+    const grow = Math.min(1, (p.max - p.life) * 8);
+    ctx.globalAlpha = Math.min(1, p.life * 2.5);
+    ctx.font = `900 ${Math.round(p.size * (0.6 + 0.4 * grow))}px system-ui,sans-serif`;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#1b1240'; ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = p.col; ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'left';
   ctx.restore();
   // level banner for the first moments of each level
   if (state === 'play' && time < 2.2){
@@ -464,13 +579,15 @@ function drawJJ(){
   ctx.fillStyle = '#e0243a';
   ctx.fillRect(-3 + run * 7 - 3, 13, 9, 5); ctx.fillRect(3 - run * 7 - 3, 13, 9, 5);
   ctx.fillStyle = '#fff'; ctx.fillRect(-3 + run * 7 - 3, 17, 9, 1.5); ctx.fillRect(3 - run * 7 - 3, 17, 9, 1.5);
-  // blue hoodie body
-  ctx.fillStyle = '#2a6cff'; ctx.beginPath(); ctx.roundRect(-9, -8, 18, 17, 5); ctx.fill();
-  ctx.fillStyle = '#1d4fc4'; ctx.fillRect(-6, 2, 12, 4);           // front pocket
+  // hoodie body (colour picked on the menu)
+  const hd = HOODIES[hoodie] || HOODIES[0];
+  ctx.fillStyle = hd.c; ctx.beginPath(); ctx.roundRect(-9, -8, 18, 17, 5); ctx.fill();
+  ctx.fillStyle = hd.d; ctx.fillRect(-6, 2, 12, 4);           // front pocket
   // arms
-  ctx.strokeStyle = '#2a6cff'; ctx.lineWidth = 5;
+  ctx.strokeStyle = hd.c; ctx.lineWidth = 5;
   ctx.beginPath();
-  if (P.swing){ ctx.moveTo(4, -5); ctx.lineTo(8, -16); ctx.moveTo(-4, -5); ctx.lineTo(-9, 1); }
+  if (winT > 0){ const w = Math.sin(time * 14) * 3; ctx.moveTo(4, -5); ctx.lineTo(10, -17 + w); ctx.moveTo(-4, -5); ctx.lineTo(-10, -17 - w); }   // cheering
+  else if (P.swing){ ctx.moveTo(4, -5); ctx.lineTo(8, -16); ctx.moveTo(-4, -5); ctx.lineTo(-9, 1); }
   else { ctx.moveTo(-6, -5); ctx.lineTo(-6 - run * 6, 4); ctx.moveTo(6, -5); ctx.lineTo(6 + run * 6, 4); }
   ctx.stroke();
   // head
@@ -481,6 +598,30 @@ function drawJJ(){
   ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.moveTo(-8, -16); ctx.lineTo(-14, -19 + Math.sin(time * 14) * 2); ctx.lineTo(-13, -13); ctx.fill(); // mask tails
   ctx.fillStyle = '#fff'; ctx.fillRect(1, -17, 4, 3); ctx.fillRect(-4, -17, 3, 3);
   ctx.fillStyle = '#7a3b1f'; ctx.fillRect(-1, -10, 4, 1.5); // smile
+  ctx.restore();
+}
+function drawKitten(x, y, bubble){
+  ctx.save(); ctx.translate(x, y);
+  // orange kitten face
+  ctx.fillStyle = '#ffa53a';
+  ctx.beginPath(); ctx.moveTo(-9, -4); ctx.lineTo(-7, -14); ctx.lineTo(-2, -7); ctx.fill();   // ears
+  ctx.beginPath(); ctx.moveTo(9, -4); ctx.lineTo(7, -14); ctx.lineTo(2, -7); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -1, 9, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffd9b0'; ctx.beginPath(); ctx.ellipse(0, 3, 5, 3.5, 0, 0, 7); ctx.fill();   // muzzle
+  ctx.fillStyle = '#2b1a10'; ctx.beginPath(); ctx.arc(-3.5, -2, 1.6, 0, 7); ctx.arc(3.5, -2, 1.6, 0, 7); ctx.fill();   // eyes
+  ctx.fillStyle = '#ff7a9a'; ctx.beginPath(); ctx.arc(0, 1.5, 1.3, 0, 7); ctx.fill();   // nose
+  ctx.fillStyle = '#ffa53a'; ctx.beginPath(); ctx.roundRect(-6, 7, 12, 9, 4); ctx.fill();   // body
+  ctx.strokeStyle = '#ffa53a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(6, 13); ctx.quadraticCurveTo(13, 12, 12, 5 + Math.sin(time * 6) * 2); ctx.stroke();   // tail
+  if (bubble){
+    ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 2; ctx.fillStyle = '#ffffff22';
+    ctx.beginPath(); ctx.arc(0, 2, 20, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#ffffff66'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let a = 0; a < 6; a++){ ctx.moveTo(0, 2); ctx.lineTo(Math.cos(a * 1.047) * 20, 2 + Math.sin(a * 1.047) * 20); }
+    ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5); ctx.fillText('HELP!', 0, -22); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  }
   ctx.restore();
 }
 function drawBot(x, y, dir){
@@ -516,7 +657,7 @@ function drawTitleBg(t){
 }
 resize();
 requestAnimationFrame(frame);
-window.__jj = { get P(){ return P; }, get state(){ return state; }, get score(){ return score; }, get hearts(){ return hearts; }, keys, jump(){ jumpQueued = true; }, shoot(){ shootQueued = true; }, get endX(){ return endX; }, get buildings(){ return buildings; }, get level(){ return level; }, get enemies(){ return enemies; },
+window.__jj = { get P(){ return P; }, get state(){ return state; }, get score(){ return score; }, get hearts(){ return hearts; }, keys, jump(){ jumpQueued = true; }, shoot(){ shootQueued = true; }, get endX(){ return endX; }, get buildings(){ return buildings; }, get level(){ return level; }, get enemies(){ return enemies; }, get kittens(){ return kittens; }, get saved(){ return saved; }, get coins(){ return coinsTotal; },
   step(n){ for (let i = 0; i < n && state === 'play'; i++) update(1/60); }, start(i){ hideMsg(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(i); } };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

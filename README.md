@@ -1,6 +1,6 @@
 # JJ: Web Jumper
 
-A phone platformer. JJ got web powers. Race across the city rooftops, swing over the gaps, climb the walls and stop the Gloom Gang's robots.
+A phone platformer. JJ got web powers. The Gloom Gang trapped kittens in web bubbles all over the city: race across the rooftops, jump to rescue them, swing over the gaps, climb the walls and stop the robots.
 
 **Play:** https://man31209-alt.github.io/jj-game/
 
@@ -12,7 +12,9 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 - **WEB SHOT**: stops robots and drones (aims itself)
 - Land on a robot to bop it. Run into a tall building to climb it.
 - Grab the floating hearts to get a heart back.
-- The speaker button turns sound on and off.
+- Jump into the web bubbles to rescue the kittens: 3 per level, one star each.
+- Coins are kept between games and unlock new hoodie colours on the menu (Green 80, Orange 200, Pink 350, Gold 550).
+- The speaker button turns music and sound on and off.
 - Keyboard: Space/Up jump, S or Shift swing, F shoot, P pause
 
 ## Levels
@@ -20,7 +22,7 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 2. Sunset Skyline
 3. Night Showdown
 
-The best score is saved on the phone.
+The best score, stars, coins and hoodie choice are saved on the phone.
 
 ## Files
 - `index.html`: the whole game (code, drawing, screens)
