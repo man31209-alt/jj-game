@@ -1,5 +1,5 @@
 // Offline support. Bump CACHE (jj-vNN) on every release or phones keep the old version.
-const CACHE = 'jj-v3';
+const CACHE = 'jj-v4';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

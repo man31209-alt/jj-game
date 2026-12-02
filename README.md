@@ -20,7 +20,10 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 ## Levels
 1. Morning Rooftops
 2. Sunset Skyline
-3. Night Showdown
+3. Snowy Rooftops
+4. Night Showdown, ending with a fight against the Gloom Bot (WEB SHOT it 10 times, jump over its rolling gloom balls)
+
+Pick any level you have reached on the menu. From level 2 on there is a rainbow **Super Web** star: grab it for a few seconds of rainbow power that bops every robot you touch.
 
 The best score, stars, coins and hoodie choice are saved on the phone.
 
