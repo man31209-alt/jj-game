@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1b2a6b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>JJ: Web Jumper</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  html,body{margin:0;height:100%;background:#0b1030;overflow:hidden;touch-action:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #hud{position:fixed;top:max(8px,env(safe-area-inset-top));left:12px;right:12px;display:flex;
+    justify-content:space-between;align-items:center;font-weight:800;font-size:18px;
+    text-shadow:0 2px 3px #000a;pointer-events:none}
+  #hud .hearts{color:#ff3b4f;letter-spacing:2px;font-size:22px}
+  #pauseBtn{pointer-events:auto;background:#0006;border:2px solid #fff8;color:#fff;border-radius:10px;
+    font-size:16px;font-weight:800;padding:4px 10px}
+  .ctrl{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));width:92px;height:92px;border-radius:50%;
+    border:3px solid #ffffffaa;background:#ffffff22;color:#fff;font-weight:900;font-size:15px;
+    display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;
+    backdrop-filter:blur(2px)}
+  .ctrl.on{background:#ffffff55}
+  #bJump{left:16px}
+  #bShoot{right:124px;width:76px;height:76px;bottom:max(22px,env(safe-area-inset-bottom));background:#2a6cff44}
+  #bSwing{right:16px;background:#ff2a4a44}
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 40%,#2b3fa0ee,#0b1030f5);text-align:center;padding:20px;gap:12px}
+  .screen h1{margin:0;font-size:clamp(34px,8vw,64px);color:#fff;text-shadow:4px 4px 0 #e0243a,8px 8px 0 #1b2a6b}
+  .screen p{margin:0;max-width:560px;font-size:16px;line-height:1.45;opacity:.92}
+  .btn{background:#e0243a;color:#fff;border:0;border-radius:14px;padding:14px 30px;font-size:20px;font-weight:900;
+    box-shadow:0 5px 0 #8a1020}
+  .btn.blue{background:#2a6cff;box-shadow:0 5px 0 #173b8f}
+  .hidden{display:none!important}
+  #rotate{position:fixed;top:50px;left:0;right:0;text-align:center;font-size:14px;opacity:.85;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="hidden">
+  <span class="hearts" id="hearts"></span>
+  <span id="lvl"></span>
+  <span id="score"></span>
+  <button id="pauseBtn">II</button>
+</div>
+<div id="rotate" class="hidden">Turn your phone sideways for a bigger view</div>
+<div id="bJump" class="ctrl hidden">JUMP</div>
+<div id="bShoot" class="ctrl hidden">WEB<br>SHOT</div>
+<div id="bSwing" class="ctrl hidden">SWING<br>(hold)</div>
+
+<div id="title" class="screen">
+  <h1>JJ: Web Jumper</h1>
+  <p>JJ got web powers! Race across the city rooftops, swing over the gaps, climb the walls and web up the Gloom Gang's robots.</p>
+  <p style="font-size:14px;opacity:.8">JUMP to hop &middot; hold SWING to swing on a web &middot; WEB SHOT to stop robots &middot; land on robots to bop them<br>Keyboard: Space/&uarr; jump &middot; S or Shift swing &middot; F shoot</p>
+  <p id="best"></p>
+  <button class="btn" id="startBtn">PLAY</button>
+</div>
+<div id="msg" class="screen hidden">
+  <h1 id="msgTitle"></h1>
+  <p id="msgText"></p>
+  <button class="btn" id="msgBtn"></button>
+  <button class="btn blue hidden" id="msgBtn2"></button>
+</div>
+
+<script>
+(() => {
+'use strict';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const H = 360;                 // world height in game units
+let DPR = 1, scale = 1, offY = 0, viewW = 640;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(innerWidth * DPR); cv.height = Math.round(innerHeight * DPR);
+  scale = Math.min(cv.height / H, cv.width / 520);
+  offY = (cv.height - H * scale) / 2;
+  viewW = cv.width / scale;
+  document.getElementById('rotate').classList.toggle('hidden', !(innerHeight > innerWidth && state === 'play'));
+}
+addEventListener('resize', resize);
+
+// ---------- levels ----------
+const LEVELS = [
+  {name:'Morning Rooftops', len:3600, speed:175, gap:[40,100],  tall:0.10, thug:0.35, drone:800, droneY:[70,105], sky:['#7fc8ff','#d8f0ff'], city:'#9fb4d8', city2:'#7d93bd'},
+  {name:'Sunset Skyline',  len:4800, speed:195, gap:[60,150],  tall:0.18, thug:0.45, drone:520, droneY:[85,160], sky:['#ff8a5c','#ffd28a'], city:'#b0647a', city2:'#844862'},
+  {name:'Night Showdown',  len:6000, speed:215, gap:[80,200],  tall:0.22, thug:0.55, drone:400, droneY:[100,190], sky:['#0d1240','#3a2a78'], city:'#232a5c', city2:'#171c44'},
+];
+
+// ---------- state ----------
+const MAXH = 5;
+let state = 'title', level = 0, score = 0, hearts = MAXH, best = +(localStorage.getItem('jj_best') || 0);
+let P, buildings, enemies, tokens, shots, parts, camX, time, inv, endX, skyline;
+const keys = {jump:false, swing:false, shoot:false};
+let jumpQueued = false, shootQueued = false, shootCd = 0;
+
+function rnd(a,b){ return a + Math.random() * (b - a); }
+
+function buildLevel(i){
+  const L = LEVELS[i];
+  buildings = []; enemies = []; tokens = []; shots = []; parts = [];
+  let x = -200;
+  buildings.push({x, w:700, top:250, hue:0});
+  x += 700;
+  while (x < L.len){
+    const gap = rnd(L.gap[0], L.gap[1]);
+    // token arc over the gap
+    const prevTop = buildings[buildings.length-1].top;
+    for (let k = 1; k <= 3; k++) tokens.push({x: x + gap * k / 4, y: prevTop - 70 - Math.sin(Math.PI * k / 4) * 50, got:false});
+    x += gap;
+    const tall = Math.random() < L.tall;
+    const top = tall ? rnd(110, 150) : Math.max(170, Math.min(295, prevTop + rnd(-55, 55)));
+    const w = rnd(170, 380);
+    const b = {x, w, top, hue: Math.floor(rnd(0,4))};
+    buildings.push(b);
+    if (w > 220 && Math.random() < L.thug) enemies.push({type:'thug', x: x + w * 0.6, y: top, min: x + 20, max: x + w - 20, dir: -1, alive:true});
+    if (Math.random() < 0.5) for (let k = 0; k < 3; k++) tokens.push({x: x + 50 + k * 28, y: top - 30, got:false});
+    x += w;
+  }
+  // final rooftop with the goal flag
+  x += 70;
+  buildings.push({x, w:600, top:240, hue:1, goal:true});
+  endX = x + 160;
+  for (let dx = 900; dx < L.len; dx += L.drone * rnd(0.8, 1.3)) enemies.push({type:'drone', x: dx, by: rnd(L.droneY[0], L.droneY[1]), t: rnd(0, 6), alive:true});
+  skyline = [];
+  for (let sx = 0; sx < 3000; sx += rnd(40, 90)) skyline.push({x:sx, w:rnd(35,80), h:rnd(60,170), layer: Math.random() < 0.5 ? 0 : 1});
+}
+
+function resetPlayer(x, y){
+  P = {x, y, vx: LEVELS[level].speed, vy: 0, hw: 11, hh: 17, ground:false, swing:null, climb:null, face:1, anim:0};
+}
+
+function startLevel(i){
+  level = i; buildLevel(i);
+  resetPlayer(60, 250 - 17);
+  camX = 0; time = 0; inv = 0;
+  state = 'play';
+  showUI(true); resize();
+}
+
+function showUI(on){
+  for (const id of ['hud','bJump','bShoot','bSwing']) document.getElementById(id).classList.toggle('hidden', !on);
+}
+
+// ---------- input ----------
+function bindBtn(id, key){
+  const el = document.getElementById(id);
+  const down = e => { e.preventDefault(); keys[key] = true; el.classList.add('on');
+    if (key === 'jump') jumpQueued = true; if (key === 'shoot') shootQueued = true; };
+  const up = e => { e.preventDefault(); keys[key] = false; el.classList.remove('on'); };
+  el.addEventListener('touchstart', down, {passive:false});
+  el.addEventListener('touchend', up, {passive:false});
+  el.addEventListener('touchcancel', up, {passive:false});
+  el.addEventListener('mousedown', down); el.addEventListener('mouseup', up); el.addEventListener('mouseleave', up);
+}
+bindBtn('bJump','jump'); bindBtn('bShoot','shoot'); bindBtn('bSwing','swing');
+const KEYMAP = {' ':'jump', 'ArrowUp':'jump', 'w':'jump', 's':'swing', 'Shift':'swing', 'ArrowDown':'swing', 'f':'shoot', 'd':'shoot'};
+addEventListener('keydown', e => {
+  const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (!k) { if (e.key === 'p' || e.key === 'Escape') togglePause(); return; }
+  e.preventDefault(); if (!keys[k]) { if (k === 'jump') jumpQueued = true; if (k === 'shoot') shootQueued = true; } keys[k] = true;
+});
+addEventListener('keyup', e => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (k) keys[k] = false; });
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---------- physics ----------
+const G = 1150, JUMP_V = -440, MAXV = 560;
+
+function bodyOverlap(b){ return P.x + P.hw > b.x && P.x - P.hw < b.x + b.w; }
+
+function update(dt){
+  const L = LEVELS[level];
+  time += dt; if (inv > 0) inv -= dt; if (shootCd > 0) shootCd -= dt;
+  const prevBottom = P.y + P.hh, prevRight = P.x + P.hw;
+
+  // jump
+  if (jumpQueued){ jumpQueued = false;
+    if (P.ground || P.climb){ P.vy = JUMP_V; P.ground = false; if (P.climb){ P.climb = null; P.vx = L.speed; } }
+    else if (P.swing){ P.swing = null; P.vy = Math.min(P.vy, -320); }   // jump off the web
+  }
+  // swing
+  if (keys.swing && !P.swing && !P.climb){
+    if (P.ground){ P.vy = JUMP_V * 0.75; P.ground = false; }
+    const ax = P.x + 150, ay = 18;
+    if (P.y > ay + 60) P.swing = {ax, ay, len: Math.hypot(P.x - ax, P.y - ay)};
+  }
+  if (!keys.swing && P.swing){ P.swing = null; if (P.vy > -100) P.vy -= 120; }
+  // shoot
+  if (shootQueued){ shootQueued = false;
+    if (shootCd <= 0){ let tx = P.x + 300, ty = P.y - 4, bestD = 380;
+      for (const e of enemies) if (e.alive && e.bx !== undefined && e.bx > P.x){ const d = Math.hypot(e.bx - P.x, e.byy - P.y); if (d < bestD){ bestD = d; tx = e.bx; ty = e.byy; } }
+      const a = Math.atan2(ty - (P.y - 4), tx - P.x), sp = 700;
+      shots.push({x: P.x + 14, y: P.y - 4, vx: Math.cos(a) * sp + P.vx, vy: Math.sin(a) * sp, life: 0.65}); shootCd = 0.3; }
+  }
+
+  if (P.climb){
+    P.vx = 0; P.vy = -270;
+    P.y += P.vy * dt;
+    if (P.y + P.hh <= P.climb.top){ P.y = P.climb.top - P.hh; P.x += 4; P.climb = null; P.vx = L.speed; P.vy = 0; P.ground = true; }
+  } else {
+    P.vy += G * dt;
+    if (P.swing){
+      P.vx += 160 * dt;   // little forward pump while swinging
+    } else if (P.ground){
+      P.vx += (L.speed - P.vx) * Math.min(1, 4 * dt);
+    } else if (P.vx > L.speed){
+      P.vx -= 60 * dt;
+    }
+    const sp = Math.hypot(P.vx, P.vy); if (sp > MAXV){ P.vx *= MAXV / sp; P.vy *= MAXV / sp; }
+    P.x += P.vx * dt; P.y += P.vy * dt;
+    if (P.swing){
+      const s = P.swing, dx = P.x - s.ax, dy = P.y - s.ay, d = Math.hypot(dx, dy);
+      if (d > s.len){ const nx = dx / d, ny = dy / d; P.x = s.ax + nx * s.len; P.y = s.ay + ny * s.len;
+        const vr = P.vx * nx + P.vy * ny; if (vr > 0){ P.vx -= vr * nx; P.vy -= vr * ny; } }
+      if (P.y < s.ay + 45) { P.swing = null; }          // swung all the way up: let go
+    }
+    P.vx = Math.max(P.vx, 40);
+    // buildings
+    P.ground = false;
+    for (const b of buildings){
+      if (b.x > P.x + 60 || b.x + b.w < P.x - 60) continue;
+      const bottom = P.y + P.hh;
+      if (bodyOverlap(b) && P.vy >= 0 && prevBottom <= b.top + 2 && bottom >= b.top){
+        P.y = b.top - P.hh; P.vy = 0; P.ground = true; P.swing = null;
+      } else if (prevRight <= b.x + 1 && P.x + P.hw > b.x && bottom > b.top + 6 && P.y - P.hh < H){
+        // ran into a wall: crawl up it
+        P.x = b.x - P.hw; P.swing = null; P.climb = b; P.vx = 0;
+      }
+    }
+  }
+  P.anim += dt * (P.ground ? P.vx / 18 : 4);
+
+  // fell off the city
+  if (P.y > H + 60){
+    hurt(true);
+    const next = buildings.find(b => b.x + b.w > P.x + 20) || buildings[buildings.length-1];
+    resetPlayer(Math.max(next.x + 30, P.x), next.top - P.hh - 2);
+    inv = 2;
+  }
+
+  // enemies
+  for (const e of enemies){
+    if (!e.alive) continue;
+    if (e.type === 'thug'){
+      e.x += e.dir * 45 * dt; if (e.x < e.min || e.x > e.max) e.dir *= -1;
+      e.bx = e.x; e.byy = e.y - 18; e.r = 16;
+    } else {
+      e.t += dt; e.bx = e.x + Math.sin(e.t * 1.3) * 30; e.byy = e.by + Math.sin(e.t * 2.1) * 18; e.r = 15;
+    }
+    if (Math.abs(e.bx - P.x) < e.r + P.hw && Math.abs(e.byy - P.y) < e.r + P.hh){
+      if (P.vy > 50 && P.y < e.byy - 6){ pop(e, 30); P.vy = -380; P.swing = null; }
+      else if (inv <= 0){ hurt(false); P.vy = -300; }
+    }
+  }
+  // shots
+  for (const s of shots){
+    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    for (const e of enemies) if (e.alive && e.bx !== undefined && Math.abs(e.bx - s.x) < e.r + 6 && Math.abs(e.byy - s.y) < e.r + 6){ pop(e, 25); s.life = 0; }
+  }
+  shots = shots.filter(s => s.life > 0);
+  // tokens
+  for (const t of tokens) if (!t.got && Math.abs(t.x - P.x) < 18 && Math.abs(t.y - P.y) < 24){ t.got = true; score += 10; burst(t.x, t.y, '#ffd23f', 6); }
+  // particles
+  for (const p of parts){ p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+
+  camX += ((P.x - viewW * 0.3) - camX) * Math.min(1, 6 * dt);
+
+  if (P.x > endX && P.ground){ levelDone(); }
+  updHud();
+}
+
+function pop(e, pts){ e.alive = false; score += pts; burst(e.bx, e.byy, '#ffffff', 14); burst(e.bx, e.byy, '#9b5cff', 8); }
+function burst(x, y, col, n){ for (let i = 0; i < n; i++) parts.push({x, y, vx: rnd(-160,160), vy: rnd(-260,40), life: rnd(0.3,0.7), col}); }
+function hurt(fell){
+  if (inv > 0 && !fell) return;
+  hearts--; inv = 1.6; burst(P.x, P.y, '#ff3b4f', 10);
+  if (navigator.vibrate) navigator.vibrate(120);
+  if (hearts <= 0) gameOver();
+}
+
+// ---------- screens ----------
+const $ = id => document.getElementById(id);
+function msg(title, text, b1, f1, b2, f2){
+  state = 'msg'; showUI(false); $('rotate').classList.add('hidden');
+  $('msgTitle').textContent = title; $('msgText').innerHTML = text;
+  $('msgBtn').textContent = b1; $('msgBtn').onclick = f1;
+  $('msgBtn2').classList.toggle('hidden', !b2); if (b2){ $('msgBtn2').textContent = b2; $('msgBtn2').onclick = f2; }
+  $('msg').classList.remove('hidden');
+}
+function hideMsg(){ $('msg').classList.add('hidden'); }
+function saveBest(){ if (score > best){ best = score; localStorage.setItem('jj_best', best); return true; } return false; }
+
+function levelDone(){
+  score += hearts * 50;
+  if (level + 1 < LEVELS.length){
+    msg('Level clear!', `${LEVELS[level].name} is safe.<br>Score: <b>${score}</b>`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
+  } else {
+    const nb = saveBest();
+    msg('City saved!', `JJ stopped the Gloom Gang!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
+  }
+}
+function gameOver(){
+  const nb = saveBest();
+  msg('Oh no!', `JJ ran out of hearts on ${LEVELS[level].name}.<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`,
+    'TRY THIS LEVEL', () => { hideMsg(); hearts = MAXH; score = Math.floor(score / 2); startLevel(level); }, 'MENU', toTitle);
+}
+function toTitle(){ hideMsg(); state = 'title'; showUI(false); $('best').textContent = best ? `Best score: ${best}` : ''; $('title').classList.remove('hidden'); }
+function newGame(){ score = 0; hearts = MAXH; startLevel(0); }
+function togglePause(){
+  if (state === 'play') msg('Paused', '', 'KEEP PLAYING', () => { hideMsg(); state = 'play'; showUI(true); last = performance.now(); }, 'MENU', toTitle);
+}
+$('startBtn').onclick = () => { $('title').classList.add('hidden'); newGame(); };
+$('pauseBtn').onclick = togglePause;
+document.addEventListener('visibilitychange', () => { if (document.hidden) togglePause(); });
+$('best').textContent = best ? `Best score: ${best}` : '';
+
+function updHud(){
+  $('hearts').textContent = String.fromCharCode(0x2665).repeat(Math.max(0, hearts)) + String.fromCharCode(0x2661).repeat(Math.max(0, MAXH - hearts));
+  $('lvl').textContent = `${level + 1}. ${LEVELS[level].name}  ${Math.min(100, Math.floor(P.x / endX * 100))}%`;
+  $('score').textContent = score;
+}
+
+// ---------- drawing ----------
+function draw(){
+  const L = LEVELS[level];
+  ctx.setTransform(1,0,0,1,0,0);
+  const g = ctx.createLinearGradient(0, 0, 0, cv.height);
+  g.addColorStop(0, L.sky[0]); g.addColorStop(1, L.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(scale, 0, 0, scale, 0, offY);
+
+  // sun / moon
+  ctx.fillStyle = level === 2 ? '#f3f0d0' : '#fff6c0';
+  ctx.beginPath(); ctx.arc(viewW * 0.78, 70, 30, 0, 7); ctx.fill();
+  if (level === 2){ ctx.fillStyle = '#fff'; for (let i = 0; i < 40; i++){ ctx.fillRect((i * 97) % viewW, (i * 53) % 150, 1.5, 1.5); } }
+
+  // parallax skyline
+  for (const layer of [0, 1]){
+    const f = layer ? 0.45 : 0.2, col = layer ? L.city2 : L.city, base = layer ? 300 : 280;
+    ctx.fillStyle = col;
+    const off = (camX * f) % 3000;
+    for (const s of skyline){ if (s.layer !== layer) continue;
+      for (const rep of [0, 3000]){ const sx = s.x - off + rep; if (sx > viewW || sx + s.w < 0) continue;
+        ctx.fillRect(sx, base - s.h * (layer ? 0.8 : 1), s.w, H); } }
+  }
+
+  ctx.save(); ctx.translate(-camX, 0);
+  // buildings
+  const BCOL = [['#3d4a7a','#2d3860'],['#6a4a5e','#523848'],['#4a6470','#384e58'],['#5e5a4a','#47443a']];
+  for (const b of buildings){
+    if (b.x > camX + viewW || b.x + b.w < camX) continue;
+    const c = BCOL[b.hue];
+    ctx.fillStyle = c[0]; ctx.fillRect(b.x, b.top, b.w, H - b.top + 20);
+    ctx.fillStyle = c[1]; ctx.fillRect(b.x, b.top, b.w, 8);
+    ctx.fillStyle = level === 2 ? '#ffd86b' : '#b9d6ff';
+    for (let wy = b.top + 22; wy < H; wy += 30) for (let wx = b.x + 14; wx < b.x + b.w - 16; wx += 26){
+      if (((wx * 7 + wy * 13) | 0) % 5 === 0) continue; ctx.globalAlpha = level === 2 ? 0.85 : 0.55; ctx.fillRect(wx, wy, 12, 16); }
+    ctx.globalAlpha = 1;
+    if (b.goal){ // flag
+      ctx.fillStyle = '#ddd'; ctx.fillRect(b.x + 160, b.top - 80, 4, 80);
+      ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.moveTo(b.x + 164, b.top - 80); ctx.lineTo(b.x + 204, b.top - 68); ctx.lineTo(b.x + 164, b.top - 56); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText('JJ', b.x + 168, b.top - 64);
+    }
+  }
+  // tokens
+  for (const t of tokens){ if (t.got || t.x < camX - 20 || t.x > camX + viewW + 20) continue;
+    const s = Math.abs(Math.cos(time * 3 + t.x)) ;
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.ellipse(t.x, t.y, 8 * s + 1, 8, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#c08a00'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  // enemies
+  for (const e of enemies){ if (!e.alive || e.bx === undefined || e.bx < camX - 40 || e.bx > camX + viewW + 40) continue;
+    if (e.type === 'thug') drawBot(e.bx, e.byy, e.dir); else drawDrone(e.bx, e.byy);
+  }
+  // web line
+  if (P.swing){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P.x + 6, P.y - 10); ctx.lineTo(P.swing.ax, P.swing.ay); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(P.swing.ax, P.swing.ay, 4, 0, 7); ctx.fill(); }
+  // shots
+  for (const s of shots){ ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x, s.y, 5, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x - 18, s.y); ctx.lineTo(s.x, s.y); ctx.stroke(); }
+  // player
+  if (!(inv > 0 && Math.floor(time * 12) % 2)) drawJJ();
+  for (const p of parts){ ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.col; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawJJ(){
+  const x = P.x, y = P.y;
+  ctx.save(); ctx.translate(x, y);
+  if (P.swing){ const a = Math.atan2(P.swing.ax - x, -(P.swing.ay - y)); ctx.rotate(a * 0.6); }
+  const run = P.ground ? Math.sin(P.anim) : (P.climb ? Math.sin(time * 18) : 0.6);
+  // legs (dark jeans) + red sneakers
+  ctx.strokeStyle = '#26314f'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-3, 6); ctx.lineTo(-3 + run * 7, 15); ctx.moveTo(3, 6); ctx.lineTo(3 - run * 7, 15); ctx.stroke();
+  ctx.fillStyle = '#e0243a';
+  ctx.fillRect(-3 + run * 7 - 3, 13, 9, 5); ctx.fillRect(3 - run * 7 - 3, 13, 9, 5);
+  ctx.fillStyle = '#fff'; ctx.fillRect(-3 + run * 7 - 3, 17, 9, 1.5); ctx.fillRect(3 - run * 7 - 3, 17, 9, 1.5);
+  // blue hoodie body
+  ctx.fillStyle = '#2a6cff'; ctx.beginPath(); ctx.roundRect(-9, -8, 18, 17, 5); ctx.fill();
+  ctx.fillStyle = '#1d4fc4'; ctx.fillRect(-6, 2, 12, 4);           // front pocket
+  // arms
+  ctx.strokeStyle = '#2a6cff'; ctx.lineWidth = 5;
+  ctx.beginPath();
+  if (P.swing){ ctx.moveTo(4, -5); ctx.lineTo(8, -16); ctx.moveTo(-4, -5); ctx.lineTo(-9, 1); }
+  else { ctx.moveTo(-6, -5); ctx.lineTo(-6 - run * 6, 4); ctx.moveTo(6, -5); ctx.lineTo(6 + run * 6, 4); }
+  ctx.stroke();
+  // head
+  ctx.fillStyle = '#f2c79d'; ctx.beginPath(); ctx.arc(0, -15, 8, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.arc(0, -18, 8, Math.PI * 1.05, Math.PI * 1.95); ctx.fill(); // hair
+  // red eye mask
+  ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.roundRect(-8, -18, 16, 6, 3); ctx.fill();
+  ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.moveTo(-8, -16); ctx.lineTo(-14, -19 + Math.sin(time * 14) * 2); ctx.lineTo(-13, -13); ctx.fill(); // mask tails
+  ctx.fillStyle = '#fff'; ctx.fillRect(1, -17, 4, 3); ctx.fillRect(-4, -17, 3, 3);
+  ctx.fillStyle = '#7a3b1f'; ctx.fillRect(-1, -10, 4, 1.5); // smile
+  ctx.restore();
+}
+function drawBot(x, y, dir){
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#4b2d7a'; ctx.beginPath(); ctx.roundRect(-13, -14, 26, 26, 6); ctx.fill();
+  ctx.fillStyle = '#9b5cff'; ctx.fillRect(-9, -9, 18, 8);
+  ctx.fillStyle = '#ff3b4f'; ctx.fillRect(dir > 0 ? 1 : -7, -7, 6, 4);
+  ctx.strokeStyle = '#2b1a48'; ctx.lineWidth = 4; const w = Math.sin(time * 10) * 4;
+  ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(-6 + w, 18); ctx.moveTo(6, 12); ctx.lineTo(6 - w, 18); ctx.stroke();
+  ctx.fillStyle = '#ccc'; ctx.fillRect(-2, -20, 4, 6); ctx.fillStyle = '#ff3b4f'; ctx.beginPath(); ctx.arc(0, -21, 3, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawDrone(x, y){
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#2b1a48'; ctx.beginPath(); ctx.ellipse(0, 0, 15, 9, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#9b5cff'; ctx.beginPath(); ctx.arc(0, 1, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ff3b4f'; ctx.beginPath(); ctx.arc(0, 1, 2.2, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2; const s = Math.sin(time * 40) * 10;
+  ctx.beginPath(); ctx.moveTo(-12 - s, -11); ctx.lineTo(-12 + s, -11); ctx.moveTo(12 - s, -11); ctx.lineTo(12 + s, -11); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.033, (now - last) / 1000); last = now;
+  if (state === 'play'){ update(dt); }
+  if (P) draw(); else drawTitleBg(now / 1000);
+  requestAnimationFrame(frame);
+}
+function drawTitleBg(t){
+  ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle = '#0b1030'; ctx.fillRect(0, 0, cv.width, cv.height);
+}
+resize();
+requestAnimationFrame(frame);
+window.__jj = { get P(){ return P; }, get state(){ return state; }, get score(){ return score; }, get hearts(){ return hearts; }, keys, jump(){ jumpQueued = true; }, shoot(){ shootQueued = true; }, get endX(){ return endX; }, get buildings(){ return buildings; }, get level(){ return level; } };
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>
