@@ -1,6 +1,6 @@
 # JJ: Web Jumper
 
-A phone platformer. JJ got web powers. The Gloom Gang trapped kittens in web bubbles all over the city: race across the rooftops, jump to rescue them, swing over the gaps, climb the walls and stop the robots.
+A phone platformer. JJ got web powers. The stinky Poo Monster kidnapped AJ and his Momma, and its robots trapped kittens in web bubbles all over the city: race across the rooftops, rescue the kittens, swing over the gaps, climb the walls, bop the robots and little poo monsters, and save AJ and Momma.
 
 **Play:** https://man31209-alt.github.io/jj-game/
 
@@ -21,7 +21,10 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 1. Morning Rooftops
 2. Sunset Skyline
 3. Snowy Rooftops
-4. Night Showdown, ending with a fight against the Gloom Bot (WEB SHOT it 10 times, jump over its rolling gloom balls)
+4. Rainy Rooftops
+5. Neon Nights
+6. Stinky Streets (little poo monsters hop on the rooftops)
+7. Poo Monster Showdown: WEB SHOT the Poo Monster 10 times while jumping its little poo monsters and robots, then run to the cage to free AJ and Momma
 
 Pick any level you have reached on the menu. From level 2 on there is a rainbow **Super Web** star: grab it for a few seconds of rainbow power that bops every robot you touch.
 

@@ -67,8 +67,8 @@
 
 <div id="title" class="screen">
   <h1>JJ: Web Jumper</h1>
-  <p>The Gloom Gang trapped kittens in web bubbles all over the city! Help JJ race across the rooftops, jump to rescue them and bop the robots.</p>
-  <p style="font-size:13px;opacity:.8">Tap anywhere to jump &middot; hold SWING to swing &middot; WEB SHOT stops robots &middot; land on robots to bop them &middot; coins unlock new hoodies<br>Keyboard: Space jump &middot; S swing &middot; F shoot</p>
+  <p>Oh no! The stinky Poo Monster kidnapped AJ and his Momma! Help JJ race across the rooftops, bop the robots and the little poo monsters, rescue the kittens on the way, and save AJ and Momma!</p>
+  <p style="font-size:13px;opacity:.8">Tap anywhere to jump &middot; hold SWING to swing &middot; WEB SHOT stops robots &middot; land on robots and poo monsters to bop them &middot; coins unlock new hoodies<br>Keyboard: Space jump &middot; S swing &middot; F shoot</p>
   <p id="best"></p>
   <div id="hoodiePick"><span>JJ's hoodie:</span><div id="hoodies"></div></div>
   <div id="levels"></div>
@@ -103,7 +103,10 @@ const LEVELS = [
   {name:'Morning Rooftops', len:3600, speed:175, gap:[40,100],  tall:0.10, thug:0.35, drone:800, droneY:[85,110], sky:['#7fc8ff','#d8f0ff'], city:'#9fb4d8', city2:'#7d93bd'},
   {name:'Sunset Skyline',  len:4800, speed:195, gap:[55,140],  tall:0.18, thug:0.45, drone:520, droneY:[85,160], sky:['#ff8a5c','#ffd28a'], city:'#b0647a', city2:'#844862'},
   {name:'Snowy Rooftops',  len:5400, speed:200, gap:[60,150],  tall:0.2,  thug:0.48, drone:480, droneY:[90,175], sky:['#8fb0d6','#e8f0fa'], city:'#b8c8e0', city2:'#98acc8', snow:true},
-  {name:'Night Showdown',  len:6000, speed:210, gap:[70,160],  tall:0.22, thug:0.5, drone:440, droneY:[100,185], sky:['#0d1240','#3a2a78'], city:'#232a5c', city2:'#171c44', night:true, boss:true},
+  {name:'Rainy Rooftops',  len:5400, speed:200, gap:[60,150],  tall:0.2,  thug:0.48, drone:470, droneY:[90,175], sky:['#5d6f8a','#a9b8c9'], city:'#6b7a93', city2:'#55637a', rain:true},
+  {name:'Neon Nights',     len:5600, speed:205, gap:[65,155],  tall:0.22, thug:0.5, drone:450, droneY:[95,180], sky:['#1a0f3d','#4a1f6e'], city:'#2c1d5c', city2:'#1f1446', night:true, neon:true},
+  {name:'Stinky Streets',  len:5800, speed:205, gap:[65,155],  tall:0.2,  thug:0.3, poo:0.45, drone:520, droneY:[95,180], sky:['#7f9a45','#d2dd96'], city:'#6b7a3f', city2:'#545f30', stink:true},
+  {name:'Poo Monster Showdown', len:6000, speed:210, gap:[70,160], tall:0.22, thug:0.35, poo:0.3, drone:440, droneY:[100,185], sky:['#0d1240','#3a2a78'], city:'#232a5c', city2:'#171c44', night:true, stink:true, boss:true},
 ];
 
 // ---------- state ----------
@@ -115,11 +118,13 @@ let jumpQueued = false, shootQueued = false, shootCd = 0, jumpBuf = 0, heartsUp 
 let kittens = [], saved = 0, pops = [], winT = 0, shake = 0;
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-let coinsTotal = load('jj_coins', 0), stars = load('jj_stars', [0, 0, 0, 0]), hoodie = load('jj_hoodie', 0);
-if (stars.length === 3) stars = [stars[0], stars[1], 0, stars[2]];   // v3 had 3 levels; Night Showdown is now level 4
+let coinsTotal = load('jj_coins', 0), stars = load('jj_stars', [0, 0, 0, 0, 0, 0, 0]), hoodie = load('jj_hoodie', 0);
+// older versions had fewer levels; the boss level is now level 7
+if (stars.length === 3) stars = [stars[0], stars[1], 0, 0, 0, 0, stars[2]];
+if (stars.length === 4) stars = [stars[0], stars[1], stars[2], 0, 0, 0, stars[3]];
 let unlocked = load('jj_unlocked', 1);                               // how many levels can be picked on the menu
-stars.forEach((s, i) => { if (s > 0) unlocked = Math.max(unlocked, Math.min(4, i + 2)); });
-let boss = null, bossStartX = Infinity, flagX = 0, superT = 0, powerUps = [];
+stars.forEach((s, i) => { if (s > 0 && i < 6) unlocked = Math.max(unlocked, i + 2); });
+let boss = null, bossStartX = Infinity, flagX = 0, superT = 0, powerUps = [], cage = null;
 const HOODIES = [
   {name:'Blue',   c:'#2a6cff', d:'#1d4fc4', need:0},
   {name:'Green',  c:'#22b45a', d:'#178040', need:80},
@@ -157,7 +162,7 @@ function snd(name){
 // ---------- music: a short bouncy loop (original tune), faster each level ----------
 const MEL = [0,4,7,12, 9,7,4,7, 5,9,12,9, 7,4,2,4, 0,4,7,12, 14,12,9,7, 5,4,2,4, 0,null,0,null];
 const BASS = [0, 0, 5, 7, 0, -3, 5, 7];
-const MUSIC = [{root:392, bpm:150}, {root:349, bpm:160}, {root:370, bpm:164}, {root:330, bpm:172}];
+const MUSIC = [{root:392, bpm:150}, {root:349, bpm:160}, {root:370, bpm:164}, {root:330, bpm:166}, {root:311, bpm:168}, {root:349, bpm:170}, {root:330, bpm:172}];
 const BOSS_MUSIC = {root:294, bpm:188};
 let musStep = 0, musNext = 0;
 function tone(type, f, t, dur, vol){
@@ -200,14 +205,15 @@ function buildLevel(i){
     const b = {x, w, top, hue: Math.floor(rnd(0,4))};
     buildings.push(b);
     if (w > 220 && Math.random() < L.thug) enemies.push({type:'thug', x: x + w * 0.6, y: top, min: x + 20, max: x + w - 20, dir: -1, alive:true});
+    else if (w > 200 && L.poo && Math.random() < L.poo) enemies.push({type:'poo', x: x + w * 0.6, y: top, min: x + 20, max: x + w - 20, dir: -1, t: rnd(0, 6), alive:true});
     if (Math.random() < 0.5) for (let k = 0; k < 3; k++) tokens.push({x: x + 50 + k * 28, y: top - 30, got:false});
     x += w;
   }
   x += 70;
-  boss = null; bossStartX = Infinity;
+  boss = null; bossStartX = Infinity; cage = null;
   heartsUp = []; powerUps = [];
   if (L.boss){
-    // a long flat rooftop where the Gloom Bot fight happens; the flag appears once it is beaten
+    // a long flat rooftop where the Poo Monster fight happens; beat it to free AJ and Momma
     buildings.push({x, w:30000, top:240, hue:2, arena:true});
     bossStartX = x + 260; endX = Infinity; flagX = 0;
     heartsUp.push({x: x + 120, y: 200, got:false});
@@ -366,11 +372,15 @@ function update(dt){
     if (e.type === 'thug'){
       e.x += e.dir * 45 * dt; if (e.x < e.min || e.x > e.max) e.dir *= -1;
       e.bx = e.x; e.byy = e.y - 18; e.r = 16;
+    } else if (e.type === 'poo'){
+      // little poo monster: hops back and forth on its rooftop
+      e.t += dt; e.x += e.dir * 50 * dt; if (e.x < e.min || e.x > e.max) e.dir *= -1;
+      e.bx = e.x; e.byy = e.y - 11 - Math.abs(Math.sin(e.t * 6)) * 10; e.r = 12;
     } else if (e.type === 'ball'){
-      // gloom ball dropped by the boss: falls, then rolls toward JJ
+      // little poo monster dropped by the Poo Monster: falls, then hops toward JJ
       e.vy += G * dt; e.x += e.vx * dt; e.y += e.vy * dt;
-      if (e.y > 240 - 10){ e.y = 240 - 10; e.vy = e.bounce ? 0 : -160; e.bounce = true; e.vx = -95; }
-      e.bx = e.x; e.byy = e.y; e.r = 10; e.spin = (e.spin || 0) + dt * 8;
+      if (e.y > 240 - 11){ e.y = 240 - 11; e.vy = -210; e.vx = -100; }
+      e.bx = e.x; e.byy = e.y; e.r = 11; e.spin = (e.spin || 0) + dt * 8;
       if (e.x < camX - 60) e.alive = false;
     } else {
       e.t += dt; e.bx = e.x + Math.sin(e.t * 1.3) * 30; e.byy = e.by + Math.sin(e.t * 2.1) * 18; e.r = 15;
@@ -385,19 +395,32 @@ function update(dt){
   for (const s of shots){
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     for (const e of enemies) if (e.alive && e.bx !== undefined && Math.abs(e.bx - s.x) < e.r + 6 && Math.abs(e.byy - s.y) < e.r + 6){ pop(e, 25); s.life = 0; }
-    if (s.life > 0 && boss && !boss.dead && Math.abs(boss.x - s.x) < 38 && Math.abs(boss.y - s.y) < 30){ s.life = 0; hitBoss(1); }
+    if (s.life > 0 && boss && !boss.dead && Math.abs(boss.x - s.x) < 40 && Math.abs(boss.y - s.y) < 34){ s.life = 0; hitBoss(1); }
   }
-  // the Gloom Bot boss
+  // the Poo Monster boss, holding AJ and Momma in a cage
   if (L.boss && !boss && P.x > bossStartX){
-    boss = {x: P.x + 420, y: 130, hp: 10, max: 10, t: 0, drop: 2.2, flash: 0, dead: false};
-    popText(P.x + 150, 120, 'GLOOM BOT!', '#c89bff', 30, 2); snd('hurt');
+    boss = {x: P.x + 420, y: 130, hp: 10, max: 10, t: 0, drop: 2.2, n: 0, flash: 0, dead: false};
+    cage = {x: boss.x + 62, y: boss.y + 52, vy: 0, open: false};
+    popText(P.x + 150, 110, 'POO MONSTER!', '#c98a4b', 30, 2); popText(P.x + 150, 150, 'Use WEB SHOT!', '#ffffff', 18, 2.2); snd('hurt');
   }
   if (boss && !boss.dead){
     boss.t += dt; if (boss.flash > 0) boss.flash -= dt;
-    const tx = P.x + 290 + Math.sin(boss.t * 0.8) * 60, ty = 138 + Math.sin(boss.t * 1.7) * 32;
+    const tx = P.x + 290 + Math.sin(boss.t * 0.8) * 60, ty = 132 + Math.sin(boss.t * 1.7) * 28;
     boss.x += (tx - boss.x) * Math.min(1, 2.5 * dt); boss.y += (ty - boss.y) * Math.min(1, 2.5 * dt);
+    cage.x = boss.x + 62; cage.y = boss.y + 52 + Math.sin(boss.t * 3) * 3;
     boss.drop -= dt;
-    if (boss.drop <= 0){ boss.drop = boss.hp > 5 ? 2.0 : 1.5; enemies.push({type:'ball', x: boss.x - 10, y: boss.y + 28, vx: -30, vy: 0, alive:true}); }
+    if (boss.drop <= 0){ boss.drop = boss.hp > 5 ? 2.0 : 1.6; boss.n++;
+      if (boss.n % 4 === 0){   // every fourth drop is a robot
+        enemies.push({type:'thug', x: boss.x - 20, y: 240, min: boss.x - 260, max: boss.x + 40, dir: -1, alive:true});
+        burst(boss.x - 20, 225, '#9b5cff', 10);
+      } else enemies.push({type:'ball', x: boss.x - 10, y: boss.y + 30, vx: -30, vy: 0, alive:true});
+    }
+  }
+  // after the Poo Monster is beaten the cage drops onto the roof and opens
+  if (cage && boss && boss.dead && !cage.open){
+    cage.vy += G * dt; cage.y += cage.vy * dt;
+    if (cage.y >= 240 - 22){ cage.y = 240 - 22; cage.open = true; burst(cage.x, cage.y, '#ffffff', 16); burst(cage.x, cage.y, '#ff9fd0', 12);
+      popText(cage.x, cage.y - 40, 'FREE!', '#7dffb0', 26, 1.6); snd('kitten'); }
   }
   shots = shots.filter(s => s.life > 0);
   // tokens
@@ -424,27 +447,33 @@ function update(dt){
   if (winT > 0){ winT -= dt;
     if (Math.random() < dt * 30) confetti();
     if (winT <= 0){ updHud(); levelDone(); return; }
-  } else if (P.x > endX && P.ground){ winT = 2; snd('win'); popText(P.x, P.y - 50, 'YOU DID IT!', '#ffd23f', 30, 2); for (let i = 0; i < 25; i++) confetti(); }
+  } else if (P.x > endX && P.ground){ winT = L.boss ? 3 : 2; snd('win');
+    if (L.boss){ const cx = camX + viewW * 0.55; popText(cx, 120, 'YOU SAVED AJ', '#ffd23f', 28, 3); popText(cx, 152, 'AND MOMMA!', '#ffd23f', 28, 3); }
+    else popText(P.x, P.y - 50, 'YOU DID IT!', '#ffd23f', 30, 2);
+    for (let i = 0; i < 25; i++) confetti(); }
   updHud();
 }
 
 const BOP_WORDS = ['BOP!', 'POW!', 'BONK!', 'ZAP!', 'WHAM!'];
-function pop(e, pts, word){ e.alive = false; score += pts; snd('bop'); burst(e.bx, e.byy, '#ffffff', 14); burst(e.bx, e.byy, '#9b5cff', 8);
-  popText(e.bx, e.byy - 22, word || BOP_WORDS[Math.floor(Math.random() * BOP_WORDS.length)], '#fff35c', 22); }
+const POO_WORDS = ['SPLAT!', 'SQUISH!', 'PLOP!', 'SPLOT!'];
+function pop(e, pts, word){ e.alive = false; score += pts; snd('bop'); burst(e.bx, e.byy, '#ffffff', 14);
+  const poo = e.type === 'poo' || e.type === 'ball', w = poo ? POO_WORDS : BOP_WORDS;
+  burst(e.bx, e.byy, poo ? '#8a5a2b' : '#9b5cff', 8);
+  popText(e.bx, e.byy - 22, word || w[Math.floor(Math.random() * w.length)], '#fff35c', 22); }
 function burst(x, y, col, n){ for (let i = 0; i < n; i++) parts.push({x, y, vx: rnd(-160,160), vy: rnd(-260,40), life: rnd(0.3,0.7), col}); }
 function popText(x, y, text, col, size, life = 0.9){ pops.push({x, y, text, col, size, life, max: life}); }
 const CONF = ['#ff3b4f','#ffd23f','#2a6cff','#22b45a','#ff8a1f','#ff5fa8','#ffffff'];
 function confetti(){ parts.push({x: camX + rnd(0, viewW), y: rnd(20, 60), vx: rnd(-40, 40), vy: rnd(20, 90), life: rnd(1.4, 2.2), col: CONF[Math.floor(Math.random() * CONF.length)], conf:true, rot: rnd(0, 6)}); }
 function hitBoss(n){
   boss.hp -= n; boss.flash = 0.15; score += 20; snd('bop'); shake = 0.1;
-  burst(boss.x, boss.y, '#c89bff', 8); popText(boss.x + rnd(-30, 30), boss.y + 44, BOP_WORDS[Math.floor(Math.random() * BOP_WORDS.length)], '#fff35c', 22);
+  burst(boss.x, boss.y, '#8a5a2b', 8); popText(boss.x + rnd(-30, 30), boss.y + 44, POO_WORDS[Math.floor(Math.random() * POO_WORDS.length)], '#fff35c', 22);
   if (boss.hp <= 0){
     boss.dead = true; score += 500; shake = 0.4;
-    for (let i = 0; i < 4; i++){ burst(boss.x + rnd(-30, 30), boss.y + rnd(-20, 20), '#ffffff', 14); burst(boss.x, boss.y, '#9b5cff', 14); }
-    for (const e of enemies) if (e.type === 'ball' && e.alive){ e.alive = false; burst(e.bx, e.byy, '#ffffff', 6); }
+    for (let i = 0; i < 4; i++){ burst(boss.x + rnd(-30, 30), boss.y + rnd(-20, 20), '#ffffff', 14); burst(boss.x, boss.y, '#8a5a2b', 14); burst(boss.x, boss.y, '#9be36b', 8); }
+    for (const e of enemies) if ((e.type === 'ball' || e.type === 'thug') && e.alive && e.x > P.x){ e.alive = false; burst(e.bx, e.byy, '#ffffff', 6); }
     for (let i = 0; i < 40; i++) confetti();
-    popText(P.x + 150, 130, 'GLOOM BOT IS BEATEN!', '#7dffb0', 26, 2.4); snd('win');
-    endX = flagX = P.x + 420;   // the finish flag drops in just ahead
+    popText(P.x + 260, 110, 'POO MONSTER', '#7dffb0', 26, 1.8); popText(P.x + 260, 140, 'IS FLUSHED!', '#7dffb0', 26, 1.8); snd('win');
+    endX = cage.x - 90; flagX = Infinity;   // run to the cage to free AJ and Momma
   }
 }
 function hurt(fell){
@@ -484,10 +513,11 @@ function levelDone(){
   const kit = `${starLine(saved)}<br>Kittens rescued: <b>${saved} of 3</b>${saved === 3 ? ' &ndash; all of them!' : ''}`;
   const unlock = saveCoins();
   if (level + 1 < LEVELS.length){
-    msg('Level clear!', `${kit}<br>${LEVELS[level].name} is safe. Score: <b>${score}</b>${unlock}`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
+    const left = LEVELS.length - 1 - level;
+    msg('Level clear!', `${kit}<br>${LEVELS[level].name} is safe. Score: <b>${score}</b><br>The Poo Monster still has AJ and Momma! ${left === 1 ? 'Next stop: the Poo Monster!' : left + ' more levels to catch it.'}${unlock}`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
   } else {
     const nb = saveBest();
-    msg('City saved!', `${kit}<br>JJ beat the Gloom Bot and stopped the Gloom Gang!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}${unlock}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
+    msg('Family saved!', `${kit}<br>JJ flushed the Poo Monster and saved AJ and Momma! Big hugs all around!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}${unlock}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
   }
 }
 function gameOver(){
@@ -515,7 +545,7 @@ function refreshTitle(){
     const open = i < unlocked, b = document.createElement('button');
     b.className = 'btn lvlBtn' + (open ? '' : ' locked');
     const st = stars[i] || 0;
-    b.innerHTML = open ? `${i === 0 ? 'PLAY ' : ''}${i + 1}${L.boss ? ' \u{1F916}' : ''}<small>${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</small>`
+    b.innerHTML = open ? `${i === 0 ? 'PLAY ' : ''}${i + 1}${L.boss ? ' \u{1F4A9}' : ''}<small>${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</small>`
                        : `\u{1F512} ${i + 1}<small>locked</small>`;
     b.title = L.name;
     b.onclick = () => { if (!open) return; audioOn(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(i); };
@@ -579,7 +609,11 @@ function draw(){
     ctx.fillStyle = L.night ? '#ffd86b' : '#b9d6ff';
     const wx0 = b.x + 14 + 26 * Math.max(0, Math.floor((camX - 40 - b.x - 14) / 26)), wx1 = Math.min(b.x + b.w - 16, camX + viewW + 20);
     for (let wy = b.top + 22; wy < H + 60; wy += 30) for (let wx = wx0; wx < wx1; wx += 26){
-      if (((wx * 7 + wy * 13) | 0) % 5 === 0) continue; ctx.globalAlpha = L.night ? 0.85 : 0.55; ctx.fillRect(wx, wy, 12, 16); }
+      if (((wx * 7 + wy * 13) | 0) % 5 === 0) continue; ctx.globalAlpha = L.night ? 0.85 : 0.55;
+      if (L.neon) ctx.fillStyle = NEON[((wx * 3 + wy * 7) | 0) % NEON.length];
+      ctx.fillRect(wx, wy, 12, 16); }
+    if (L.stink){ ctx.globalAlpha = 0.8; ctx.fillStyle = '#7fae3a';   // green slime dripping off the roof
+      for (let sx = b.x + 18; sx < b.x + b.w - 10; sx += 53) ctx.fillRect(sx, b.top + 6, 5, 6 + (sx * 7 % 11)); }
     ctx.globalAlpha = 1;
   }
   // finish flag
@@ -620,10 +654,15 @@ function draw(){
   // enemies
   for (const e of enemies){ if (!e.alive || e.bx === undefined || e.bx < camX - 40 || e.bx > camX + viewW + 40) continue;
     if (e.type === 'thug') drawBot(e.bx, e.byy, e.dir);
-    else if (e.type === 'ball') drawBall(e.bx, e.byy, e.spin || 0);
+    else if (e.type === 'ball' || e.type === 'poo') drawLittlePoo(e.bx, e.byy, e.type === 'poo' ? e.dir : -1);
     else drawDrone(e.bx, e.byy);
   }
-  if (boss && !boss.dead) drawBoss();
+  if (boss && !boss.dead){
+    // rope from the Poo Monster's hand down to the cage
+    ctx.strokeStyle = '#d9c7a0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(boss.x + 46, boss.y - 4); ctx.lineTo(cage.x, cage.y - 24); ctx.stroke();
+    drawCage(cage.x, cage.y, false);
+    ctx.save(); ctx.translate(boss.x, boss.y); drawPooMonster(boss.flash > 0); ctx.restore();
+  } else if (cage) drawCage(cage.x, cage.y, cage.open);
   // web line
   if (P.swing){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P.x + 6, P.y - 10); ctx.lineTo(P.swing.ax, P.swing.ay); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(P.swing.ax, P.swing.ay, 4, 0, 7); ctx.fill(); }
@@ -657,12 +696,37 @@ function draw(){
       const sx = ((i * 137.5 - camX * 0.3 * (0.5 + (i % 3) * 0.25) + Math.sin(time + i) * 12) % viewW + viewW) % viewW;
       const sy = ((i * 89 + time * sp * 2) % (H + 20)) - 10;
       ctx.beginPath(); ctx.arc(sx, sy, 1.2 + (i % 3) * 0.7, 0, 7); ctx.fill(); } }
+  // rain
+  if (L.rain){ ctx.strokeStyle = '#dbe8ff99'; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 0; i < 80; i++){
+      const sx = ((i * 97.3 - camX * 0.6 - time * 60) % (viewW + 40) + viewW + 40) % (viewW + 40) - 20;
+      const sy = ((i * 61 + time * (380 + (i % 5) * 40)) % (H + 40)) - 20;
+      ctx.moveTo(sx, sy); ctx.lineTo(sx - 4, sy + 12); }
+    ctx.stroke(); }
+  // stinky green fumes floating up
+  if (L.stink){ ctx.fillStyle = '#9be36b';
+    for (let i = 0; i < 26; i++){
+      const sx = ((i * 131 - camX * 0.5 + Math.sin(time * 1.5 + i) * 14) % viewW + viewW) % viewW;
+      const sy = H - ((i * 47 + time * (22 + (i % 4) * 8)) % (H + 30));
+      ctx.globalAlpha = 0.18 + (i % 3) * 0.06; ctx.beginPath(); ctx.arc(sx, sy, 5 + (i % 4) * 3, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1; }
+  // at the start of each normal level the Poo Monster flies past with AJ and Momma
+  if (!L.boss && time < 4){
+    const fx = viewW * 0.1 + time * 230, fy = 52 + Math.sin(time * 4) * 5;
+    ctx.save(); ctx.translate(fx, fy); ctx.scale(0.55, 0.55);
+    ctx.strokeStyle = '#d9c7a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(46, -4); ctx.lineTo(62, 28); ctx.stroke();
+    drawCage(62, 52, false); drawPooMonster(false);
+    ctx.restore();
+    ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.font = '900 15px system-ui,sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#1b1240';
+    ctx.fillStyle = '#c98a4b'; ctx.strokeText('HA HA HA!', fx - 10, fy - 30); ctx.fillText('HA HA HA!', fx - 10, fy - 30);
+    ctx.textAlign = 'left';
+  }
   // boss health bar
   if (boss && !boss.dead){
     const bw = Math.min(260, viewW * 0.45), bx = viewW / 2 - bw / 2, by = 64;
     ctx.fillStyle = '#0009'; ctx.beginPath(); ctx.roundRect(bx - 4, by - 4, bw + 8, 22, 8); ctx.fill();
-    ctx.fillStyle = '#9b5cff'; ctx.beginPath(); ctx.roundRect(bx, by, bw * Math.max(0, boss.hp) / boss.max, 14, 6); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('GLOOM BOT', viewW / 2, by + 11); ctx.textAlign = 'left';
+    ctx.fillStyle = '#9a6230'; ctx.beginPath(); ctx.roundRect(bx, by, bw * Math.max(0, boss.hp) / boss.max, 14, 6); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('POO MONSTER', viewW / 2, by + 11); ctx.textAlign = 'left';
   }
   // level banner for the first moments of each level
   if (state === 'play' && time < 2.2){
@@ -732,31 +796,109 @@ function drawKitten(x, y, bubble){
   }
   ctx.restore();
 }
-function drawBall(x, y, spin){
-  ctx.save(); ctx.translate(x, y); ctx.rotate(-spin);
-  ctx.fillStyle = '#4b2d7a'; ctx.beginPath(); ctx.arc(0, 0, 10, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#c89bff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.moveTo(0, -10); ctx.lineTo(0, 10); ctx.stroke();
+const NEON = ['#ff4fd8', '#4ff0ff', '#ffe14d', '#7dff6b', '#ff7a3d'];
+// a little poo monster with googly eyes (feet at y + 11)
+function drawLittlePoo(x, y, dir){
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#7a4a1e';
+  ctx.beginPath(); ctx.ellipse(0, 6, 12, 5.5, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, -1, 9, 4.5, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, -7, 6, 3.5, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-2, -9); ctx.quadraticCurveTo(3, -16, 4, -9); ctx.fill();
+  ctx.fillStyle = '#9c6430'; ctx.beginPath(); ctx.ellipse(-4, 4, 4, 1.6, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-4, -2, 3.6, 0, 7); ctx.arc(4, -2, 3.6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1b1240'; const lx = dir > 0 ? 1 : -1;
+  ctx.beginPath(); ctx.arc(-4 + lx, -2 + Math.sin(time * 9) * 0.8, 1.7, 0, 7); ctx.arc(4 + lx, -2 - Math.sin(time * 9) * 0.8, 1.7, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3a1e08'; ctx.beginPath(); ctx.arc(0, 5, 3, 0, Math.PI); ctx.fill();
   ctx.restore();
 }
-function drawBoss(){
-  const b = boss, wob = Math.sin(time * 3) * 2;
-  ctx.save(); ctx.translate(b.x, b.y);
-  // propellers
-  ctx.strokeStyle = '#ddd'; ctx.lineWidth = 3; const s = Math.sin(time * 40) * 18;
-  ctx.beginPath(); ctx.moveTo(-26 - s, -34); ctx.lineTo(-26 + s, -34); ctx.moveTo(26 - s, -34); ctx.lineTo(26 + s, -34); ctx.stroke();
-  ctx.fillStyle = '#888'; ctx.fillRect(-28, -34, 4, 8); ctx.fillRect(24, -34, 4, 8);
-  // big round body
-  ctx.fillStyle = b.flash > 0 ? '#ffffff' : '#4b2d7a';
-  ctx.beginPath(); ctx.roundRect(-38, -28 + wob, 76, 56, 22); ctx.fill();
-  ctx.fillStyle = '#9b5cff'; ctx.beginPath(); ctx.roundRect(-28, -18 + wob, 56, 22, 10); ctx.fill();
-  // grumpy but silly eyes
-  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-12, -7 + wob, 7, 0, 7); ctx.arc(12, -7 + wob, 7, 0, 7); ctx.fill();
-  ctx.fillStyle = '#ff3b4f'; ctx.beginPath(); ctx.arc(-11 + Math.sin(time * 2) * 2, -6 + wob, 3.5, 0, 7); ctx.arc(13 + Math.sin(time * 2) * 2, -6 + wob, 3.5, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#2b1a48'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-20, -16 + wob); ctx.lineTo(-5, -12 + wob); ctx.moveTo(20, -16 + wob); ctx.lineTo(5, -12 + wob); ctx.stroke();
-  // zig-zag mouth
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-14, 12 + wob);
-  for (let i = 1; i <= 7; i++) ctx.lineTo(-14 + i * 4, (i % 2 ? 16 : 12) + wob); ctx.stroke();
+// the big Poo Monster, drawn around (0, 0); its right hand holds the rope at (46, -4)
+function drawPooMonster(flash){
+  const wob = Math.sin(time * 3) * 2;
+  // stinky green cloud it floats on
+  ctx.fillStyle = '#9be36b'; ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.arc(-24, 36, 12, 0, 7); ctx.arc(0, 40, 15, 0, 7); ctx.arc(24, 36, 12, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  // stink lines
+  ctx.strokeStyle = '#9be36b'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath();
+  for (const sx of [-22, 0, 22]){ ctx.moveTo(sx, -44); for (let k = 1; k <= 4; k++) ctx.lineTo(sx + Math.sin(time * 6 + k + sx) * 4, -44 - k * 6); }
+  ctx.stroke();
+  // arms
+  ctx.strokeStyle = flash ? '#fff' : '#7a4a1e'; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(-34, 12 + wob); ctx.lineTo(-48, -2 + Math.sin(time * 5) * 5); ctx.moveTo(34, 12 + wob); ctx.lineTo(46, -4); ctx.stroke();
+  // three swirls of poo
+  const c1 = flash ? '#ffffff' : '#7a4a1e', c2 = flash ? '#ffffff' : '#9c6430';
+  ctx.fillStyle = c1;
+  ctx.beginPath(); ctx.ellipse(0, 18 + wob, 40, 16, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 0 + wob, 31, 14, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, -16 + wob, 21, 11, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-6, -24 + wob); ctx.quadraticCurveTo(8, -44 + wob, 10, -24 + wob); ctx.fill();
+  ctx.fillStyle = c2;
+  ctx.beginPath(); ctx.ellipse(-16, 12 + wob, 12, 4, -0.2, 0, 7); ctx.ellipse(-10, -6 + wob, 9, 3.5, -0.2, 0, 7); ctx.ellipse(-6, -21 + wob, 6, 2.5, -0.2, 0, 7); ctx.fill();
+  // big googly eyes looking at JJ, and grumpy eyebrows
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-12, -3 + wob, 9, 0, 7); ctx.arc(12, -3 + wob, 9, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1b1240'; ctx.beginPath(); ctx.arc(-15 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.arc(9 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#3a1e08'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-22, -15 + wob); ctx.lineTo(-6, -11 + wob); ctx.moveTo(22, -15 + wob); ctx.lineTo(6, -11 + wob); ctx.stroke();
+  // big silly grin with a tongue
+  ctx.fillStyle = '#3a1e08'; ctx.beginPath(); ctx.moveTo(-16, 13 + wob); ctx.quadraticCurveTo(0, 34 + wob, 16, 13 + wob); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(-10, 13 + wob, 5, 4); ctx.fillRect(5, 13 + wob, 5, 4);
+  ctx.fillStyle = '#ff7a9a'; ctx.beginPath(); ctx.ellipse(2, 21 + wob, 5, 3, 0, 0, 7); ctx.fill();
+}
+// AJ: JJ's little brother (feet at y)
+function drawAJ(x, y, cheer){
+  ctx.save(); ctx.translate(x, y);
+  const w = Math.sin(time * 14) * 2;
+  ctx.strokeStyle = '#2c5aa0'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-2, -7); ctx.lineTo(-3, 0); ctx.moveTo(2, -7); ctx.lineTo(3, 0); ctx.stroke();   // legs
+  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.roundRect(-5, -16, 10, 10, 3); ctx.fill();   // yellow t-shirt
+  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.beginPath();
+  if (cheer){ ctx.moveTo(-4, -14); ctx.lineTo(-8, -22 + w); ctx.moveTo(4, -14); ctx.lineTo(8, -22 - w); }
+  else { ctx.moveTo(-4, -14); ctx.lineTo(-7, -9); ctx.moveTo(4, -14); ctx.lineTo(7, -9); }
+  ctx.stroke();
+  ctx.fillStyle = '#f2c79d'; ctx.beginPath(); ctx.arc(0, -21, 5.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.arc(0, -23, 5.5, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+  ctx.fillStyle = '#1b1240'; ctx.fillRect(-2.5, -22, 1.6, 1.6); ctx.fillRect(1, -22, 1.6, 1.6);
+  ctx.fillStyle = '#7a3b1f'; ctx.beginPath(); ctx.arc(0, -19.5, 1.8, 0, Math.PI); ctx.fill();
   ctx.restore();
+}
+// Momma (feet at y)
+function drawMomma(x, y, cheer){
+  ctx.save(); ctx.translate(x, y);
+  const w = Math.sin(time * 12) * 2;
+  ctx.strokeStyle = '#f2c79d'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-2, -8); ctx.lineTo(-2, 0); ctx.moveTo(2, -8); ctx.lineTo(2, 0); ctx.stroke();   // legs
+  ctx.fillStyle = '#b04fd0'; ctx.beginPath(); ctx.moveTo(-4, -24); ctx.lineTo(4, -24); ctx.lineTo(8, -7); ctx.lineTo(-8, -7); ctx.closePath(); ctx.fill();   // purple dress
+  ctx.strokeStyle = '#b04fd0'; ctx.lineWidth = 3; ctx.beginPath();
+  if (cheer){ ctx.moveTo(-3, -22); ctx.lineTo(-9, -31 + w); ctx.moveTo(3, -22); ctx.lineTo(9, -31 - w); }
+  else { ctx.moveTo(-3, -22); ctx.lineTo(-7, -14); ctx.moveTo(3, -22); ctx.lineTo(7, -14); }
+  ctx.stroke();
+  ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.roundRect(-7, -35, 14, 15, 5); ctx.fill();   // long hair
+  ctx.fillStyle = '#f2c79d'; ctx.beginPath(); ctx.arc(0, -29, 5.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.arc(0, -31, 5.8, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+  ctx.fillStyle = '#1b1240'; ctx.fillRect(-2.5, -30, 1.6, 1.6); ctx.fillRect(1, -30, 1.6, 1.6);
+  ctx.fillStyle = '#d6335a'; ctx.beginPath(); ctx.arc(0, -27.5, 1.8, 0, Math.PI); ctx.fill();
+  ctx.restore();
+}
+// the cage holding AJ and Momma; when open they stand beside it and cheer
+function drawCage(x, y, open){
+  ctx.save(); ctx.translate(x, y);
+  if (!open){
+    drawMomma(-8, 21, Math.floor(time * 2) % 2 === 0); drawAJ(9, 21, Math.floor(time * 2 + 1) % 2 === 0);
+    ctx.fillStyle = '#fff'; ctx.font = '900 12px system-ui,sans-serif'; ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5); ctx.fillText('HELP JJ!', 0, -30); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  }
+  ctx.strokeStyle = '#c7ccd8'; ctx.lineWidth = 2.5;
+  ctx.strokeRect(-20, -22, 40, 44);
+  ctx.beginPath();
+  for (let bx = -10; bx <= 10; bx += 10){ if (open && bx < 0) continue; ctx.moveTo(bx, -22); ctx.lineTo(bx, 22); }
+  ctx.stroke();
+  ctx.fillStyle = '#8a90a0'; ctx.fillRect(-22, -25, 44, 5); ctx.fillRect(-22, 20, 44, 4);
+  ctx.restore();
+  if (open){
+    const j = winT > 0 ? Math.abs(Math.sin(time * 9)) * 8 : 0, j2 = winT > 0 ? Math.abs(Math.sin(time * 9 + 1.5)) * 8 : 0;
+    drawMomma(x + 32, y + 22 - j, winT > 0); drawAJ(x + 50, y + 22 - j2, winT > 0);
+    if (winT > 0){ ctx.fillStyle = '#ff3b4f'; ctx.font = '900 16px system-ui,sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('♥', x + 40, y - 22 - Math.sin(time * 4) * 4); ctx.textAlign = 'left'; }
+  }
 }
 function drawBot(x, y, dir){
   ctx.save(); ctx.translate(x, y);
@@ -792,7 +934,7 @@ function drawTitleBg(t){
 resize();
 requestAnimationFrame(frame);
 window.__jj = { get P(){ return P; }, get state(){ return state; }, get score(){ return score; }, get hearts(){ return hearts; }, keys, jump(){ jumpQueued = true; }, shoot(){ shootQueued = true; }, get endX(){ return endX; }, get buildings(){ return buildings; }, get level(){ return level; }, get enemies(){ return enemies; }, get kittens(){ return kittens; }, get saved(){ return saved; }, get coins(){ return coinsTotal; },
-  get boss(){ return boss; }, get superT(){ return superT; }, get powerUps(){ return powerUps; },
+  get boss(){ return boss; }, get cage(){ return cage; }, get winT(){ return winT; }, get superT(){ return superT; }, get powerUps(){ return powerUps; },
   step(n){ for (let i = 0; i < n && state === 'play'; i++) update(1/60); }, start(i){ hideMsg(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(i); } };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
