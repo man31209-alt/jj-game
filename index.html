@@ -937,7 +937,14 @@ window.__jj = { get P(){ return P; }, get state(){ return state; }, get score(){
   get boss(){ return boss; }, get cage(){ return cage; }, get winT(){ return winT; }, get superT(){ return superT; }, get powerUps(){ return powerUps; },
   step(n){ for (let i = 0; i < n && state === 'play'; i++) update(1/60); }, start(i){ hideMsg(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(i); } };
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:'){
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
+  // when a new version arrives while on the menu, reload once so it shows straight away
+  const hadOld = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadOld && !reloaded && state === 'title'){ reloaded = true; location.reload(); }
+  });
+}
 })();
 </script>
 </body>
