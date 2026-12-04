@@ -13,7 +13,10 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 - Land on a robot to bop it. Run into a tall building to climb it.
 - Grab the floating hearts to get a heart back.
 - Jump into the web bubbles to rescue the kittens: 3 per level, one star each.
-- Coins are kept between games and unlock new hoodie colours on the menu (Green 80, Orange 200, Pink 350, Gold 550). Beat the Poo Monster to win the Rainbow hoodie.
+- Coins are kept between games and unlock things to wear in **Dress up**: hoodies (Green 80, Orange 200, Pink 350, Gold 550) and extras (Cape 120, Cap 250, Bunny ears 400, Crown 650). Beat the Poo Monster to win the Rainbow hoodie.
+- Beating the Poo Monster also lets you play as **AJ** (then the Poo Monster has JJ and Momma) and opens **Endless Run**: the city keeps going and gets faster; how far can you get?
+- **Options:** Easy mode (slower, smaller gaps, falling costs no hearts), give the Poo Monster a name, and record your own Poo Monster laugh.
+- At half health the Poo Monster gets angry and STOMPS the roof: jump when it says JUMP!
 - If JJ runs out of hearts during the Poo Monster fight, TRY AGAIN starts right at the Poo Monster.
 - The speaker button turns music and sound on and off.
 - Keyboard: Space/Up jump, S or Shift swing, F shoot, P pause

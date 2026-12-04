@@ -50,6 +50,15 @@
   @media (max-height:430px){ .screen{gap:7px;padding:10px} .screen h1{font-size:40px} .screen p{font-size:14px} }
   .lvlBtn.locked{background:#555a7a;box-shadow:0 5px 0 #34385a;opacity:.75}
   #rotate{position:fixed;top:50px;left:0;right:0;text-align:center;font-size:14px;opacity:.85;pointer-events:none}
+  .screen h2{margin:0;font-size:32px;text-shadow:3px 3px 0 #e0243a}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
+  .btn.small{font-size:16px;padding:9px 16px}
+  .btn.green{background:#22b45a;box-shadow:0 5px 0 #146b36}
+  .pick{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;font-weight:800}
+  .pick > div{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  #preview{position:static;inset:auto;width:96px;height:96px;background:#ffffff14;border-radius:16px;flex:none}
+  #bossName{font-size:18px;font-weight:800;padding:8px 10px;border-radius:10px;border:2px solid #fff8;background:#0005;color:#fff;width:200px;text-align:center}
+  .hint{font-size:13px;opacity:.8}
 </style>
 </head>
 <body>
@@ -70,8 +79,29 @@
   <p>Oh no! The stinky Poo Monster kidnapped AJ and his Momma! Help JJ race across the rooftops, bop the robots and the little poo monsters, rescue the kittens on the way, and save AJ and Momma!</p>
   <p style="font-size:13px;opacity:.8">Tap anywhere to jump &middot; hold SWING to swing &middot; WEB SHOT stops robots &middot; land on robots and poo monsters to bop them &middot; coins unlock new hoodies<br>Keyboard: Space jump &middot; S swing &middot; F shoot</p>
   <p id="best"></p>
-  <div id="hoodiePick"><span>JJ's hoodie:</span><div id="hoodies"></div></div>
   <div id="levels"></div>
+  <div class="row">
+    <button class="btn small blue" id="dressBtn">&#x1F455; Dress up</button>
+    <button class="btn small blue" id="optBtn">&#x2699;&#xFE0F; Options</button>
+  </div>
+</div>
+<div id="dress" class="screen hidden">
+  <h2>Dress up</h2>
+  <canvas id="preview" width="192" height="192"></canvas>
+  <div class="pick"><span>Hero:</span><div id="heroes"></div></div>
+  <div class="pick"><span>Hoodie:</span><div id="hoodies"></div></div>
+  <div class="pick"><span>Extras:</span><div id="extras"></div></div>
+  <button class="btn" id="dressDone">DONE</button>
+</div>
+<div id="opts" class="screen hidden">
+  <h2>Options</h2>
+  <div class="row"><button class="btn small" id="easyBtn"></button></div>
+  <p class="hint">Easy mode: slower running, smaller gaps, and falling off a roof costs no hearts.</p>
+  <div class="pick"><span>Poo Monster's name:</span><input id="bossName" maxlength="14" placeholder="Poo Monster" autocomplete="off"></div>
+  <div class="pick"><span>Poo Monster's laugh:</span>
+    <div><button class="btn small green" id="recBtn">&#x1F3A4; Record</button><button class="btn small blue" id="playLaugh">&#x25B6;&#xFE0F;</button><button class="btn small" id="delLaugh">&#x2716;</button></div></div>
+  <p class="hint" id="recMsg">Record your own evil laugh for the Poo Monster: press Record and shout "HA HA HA!"</p>
+  <button class="btn" id="optDone">DONE</button>
 </div>
 <div id="msg" class="screen hidden">
   <h1 id="msgTitle"></h1>
@@ -83,7 +113,8 @@
 <script>
 (() => {
 'use strict';
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const cv = document.getElementById('c');
+let ctx = cv.getContext('2d');   // swapped briefly to draw the dress-up preview
 const H = 360;                 // world height in game units
 let DPR = 1, scale = 1, offY = 0, viewW = 640;
 
@@ -108,6 +139,10 @@ const LEVELS = [
   {name:'Stinky Streets',  len:5800, speed:205, gap:[65,155],  tall:0.2,  thug:0.3, poo:0.75, drone:520, droneY:[95,180], sky:['#7f9a45','#d2dd96'], city:'#6b7a3f', city2:'#545f30', stink:true},
   {name:'Poo Monster Showdown', len:6000, speed:210, gap:[70,160], tall:0.22, thug:0.35, poo:0.55, drone:440, droneY:[100,185], sky:['#0d1240','#3a2a78'], city:'#232a5c', city2:'#171c44', night:true, stink:true, boss:true},
 ];
+// endless run: unlocked after beating the Poo Monster; it gets faster and the city changes as you go
+const ENDLESS_I = 7;
+const ENDLESS = {name:'Endless Run', len:Infinity, speed:185, gap:[45,105], tall:0.12, thug:0.35, poo:0.3, drone:560, droneY:[85,180], endless:true};
+let LV = LEVELS[0];   // the level being played (a copy, adjusted for easy mode)
 
 // ---------- state ----------
 const MAXH = 5;
@@ -136,6 +171,20 @@ const HOODIES = [
 let rainbow = load('jj_rainbow', false) || (stars[6] || 0) > 0;
 const hoodieOpen = i => HOODIES[i] && (HOODIES[i].rainbow ? rainbow : coinsTotal >= HOODIES[i].need);
 if (!hoodieOpen(hoodie)) hoodie = 0;
+// extras to wear, unlocked by coins collected
+const EXTRAS = [
+  {name:'None', need:0}, {name:'Cape', need:120}, {name:'Cap', need:250}, {name:'Bunny ears', need:400}, {name:'Crown', need:650},
+];
+let extra = load('jj_extra', 0); if (!EXTRAS[extra] || coinsTotal < EXTRAS[extra].need) extra = 0;
+// hero: JJ, or AJ once the Poo Monster is beaten
+let hero = load('jj_hero', 'JJ'); if (hero !== 'AJ' || !rainbow) hero = 'JJ';
+const captive = () => hero === 'AJ' ? 'JJ' : 'AJ';
+let easy = load('jj_easy', false);
+let bossNm = String(load('jj_bossname', '') || '').slice(0, 14);
+const bossName = () => bossNm.trim() || 'Poo Monster';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let laughURL = localStorage.getItem('jj_laugh') || '';
+let bestRun = load('jj_endless', 0), endless = false;
 
 // ---------- sound (tiny beeps made in code, no files) ----------
 let actx = null, muted = localStorage.getItem('jj_mute') === '1';
@@ -163,6 +212,12 @@ function snd(name){
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
     } } catch (e) {}
+}
+// the Poo Monster's laugh: the family's own recording if there is one
+let laughAudio = null;
+function playLaugh(){
+  if (muted || !laughURL) return false;
+  try { if (!laughAudio || laughAudio.src !== laughURL) laughAudio = new Audio(laughURL); laughAudio.currentTime = 0; laughAudio.play().catch(() => {}); return true; } catch (e) { return false; }
 }
 
 // ---------- music: a short bouncy loop (original tune), faster each level ----------
@@ -193,12 +248,50 @@ setInterval(() => {
 
 function rnd(a,b){ return a + Math.random() * (b - a); }
 
+// endless run: build the city a bit at a time, harder the further JJ gets
+let gx = 0, gDrone = 0, gKit = 0, gHeart = 0, gStar = 0;
+function genEndless(toX){
+  const L = LV;
+  while (gx < toX){
+    const d = Math.min(1, gx / 30000), ez = easy ? 0.72 : 1;
+    const gap = rnd(L.gap[0] + 25 * d, L.gap[1] + 50 * d) * ez;
+    const prevTop = buildings[buildings.length - 1].top;
+    for (let k = 1; k <= 3; k++) tokens.push({x: gx + gap * k / 4, y: Math.max(80, prevTop - 70 - Math.sin(Math.PI * k / 4) * 50), got:false});
+    gx += gap;
+    const top = Math.random() < L.tall + 0.1 * d ? rnd(110, 150) : Math.max(170, Math.min(295, prevTop + rnd(-55, 55)));
+    const w = rnd(170, 380), b = {x: gx, w, top, hue: Math.floor(rnd(0, 4))};
+    buildings.push(b);
+    let busy = false;
+    if (w > 220 && Math.random() < L.thug + 0.2 * d){ enemies.push({type:'thug', x: gx + w * 0.6, y: top, min: gx + 20, max: gx + w - 20, dir: -1, alive:true}); busy = true; }
+    else if (w > 200 && Math.random() < L.poo + 0.2 * d){ enemies.push({type:'poo', x: gx + w * 0.6, y: top, min: gx + 20, max: gx + w - 20, dir: -1, t: rnd(0, 6), alive:true}); busy = true; }
+    if (!busy && w > 180 && top >= 165 && gx > gKit){ kittens.push({x: gx + w * 0.5, y: top - 90, got:false, t: rnd(0, 6)}); gKit = gx + rnd(1400, 2200); }
+    else if (w > 200 && gx > gHeart){ heartsUp.push({x: gx + w * 0.4, y: top - 40, got:false}); gHeart = gx + rnd(2600, 3600); }
+    else if (w > 200 && gx > gStar){ powerUps.push({x: gx + w * 0.5, y: top - 45, got:false}); gStar = gx + rnd(4000, 5500); }
+    else if (Math.random() < 0.5) for (let k = 0; k < 3; k++) tokens.push({x: gx + 50 + k * 28, y: top - 30, got:false});
+    gx += w;
+    while (gDrone < gx){ enemies.push({type:'drone', x: gDrone, by: rnd(L.droneY[0], L.droneY[1]), t: rnd(0, 6), alive:true}); gDrone += L.drone * rnd(0.8, 1.3) * (1.15 - 0.4 * d); }
+  }
+}
+
 function buildLevel(i){
-  const L = LEVELS[i];
+  endless = i === ENDLESS_I;
+  LV = Object.assign({}, endless ? ENDLESS : LEVELS[i]);
+  if (easy){ LV.speed *= 0.85; if (!endless) LV.gap = [LV.gap[0] * 0.72, LV.gap[1] * 0.72]; }
+  const L = LV;
   buildings = []; enemies = []; tokens = []; shots = []; parts = [];
   let x = -200;
   buildings.push({x, w:700, top:250, hue:0});
   x += 700;
+  boss = null; bossStartX = Infinity; cage = null;
+  if (endless){
+    heartsUp = []; powerUps = []; kittens = []; saved = 0;
+    gx = x; gDrone = 900; gKit = 1200; gHeart = 2500; gStar = 3500;
+    genEndless(3500);
+    endX = Infinity; flagX = Infinity;
+    skyline = [];
+    for (let sx = 0; sx < 3000; sx += rnd(40, 90)) skyline.push({x:sx, w:rnd(35,80), h:rnd(60,170), layer: Math.random() < 0.5 ? 0 : 1});
+    return;
+  }
   while (x < L.len){
     const gap = rnd(L.gap[0], L.gap[1]);
     // token arc over the gap
@@ -216,7 +309,6 @@ function buildLevel(i){
     x += w;
   }
   x += 70;
-  boss = null; bossStartX = Infinity; cage = null;
   heartsUp = []; powerUps = [];
   if (L.boss){
     // a long flat rooftop where the Poo Monster fight happens; beat it to free AJ and Momma
@@ -250,7 +342,7 @@ function buildLevel(i){
 }
 
 function resetPlayer(x, y){
-  P = {x, y, vx: LEVELS[level].speed, vy: 0, hw: 11, hh: 17, ground:false, swing:null, climb:null, face:1, anim:0, coyote:0};
+  P = {x, y, vx: LV.speed, vy: 0, hw: 11, hh: 17, ground:false, swing:null, climb:null, face:1, anim:0, coyote:0};
 }
 
 function startLevel(i, atBoss){
@@ -261,7 +353,7 @@ function startLevel(i, atBoss){
     resetPlayer(arenaX + 40, 240 - 17); camX = P.x - viewW * 0.25; time = 3;
     saved = atBoss.saved; kittens.forEach((k, n) => { if (n < saved) k.got = true; });
   }
-  hints = {};
+  hints = {}; lastTheme = null;
   inv = 0; jumpBuf = 0; jumpQueued = shootQueued = false; winT = 0; shake = 0; pops = []; superT = 0;
   keys.jump = keys.swing = keys.shoot = false;
   for (const id of ['bJump','bShoot','bSwing']) $(id).classList.remove('on');
@@ -287,6 +379,7 @@ function bindBtn(id, key){
 bindBtn('bJump','jump'); bindBtn('bShoot','shoot'); bindBtn('bSwing','swing');
 const KEYMAP = {' ':'jump', 'ArrowUp':'jump', 'w':'jump', 's':'swing', 'Shift':'swing', 'ArrowDown':'swing', 'f':'shoot', 'd':'shoot'};
 addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;   // typing the Poo Monster's name
   const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (!k) { if (e.key === 'p' || e.key === 'Escape') togglePause(); return; }
   e.preventDefault(); if (!keys[k]) { if (k === 'jump') jumpQueued = true; if (k === 'shoot') shootQueued = true; } keys[k] = true;
 });
@@ -300,10 +393,25 @@ cv.addEventListener('mousedown', tapJump);
 // ---------- physics ----------
 const G = 1150, JUMP_V = -440, MAXV = 560;
 
+// in the endless run the city changes look every 5000 units, going through the story levels
+let lastTheme = null;
+const themeAt = x => LEVELS[Math.floor(Math.max(0, x) / 5000) % 6];
 function bodyOverlap(b){ return P.x + P.hw > b.x && P.x - P.hw < b.x + b.w; }
 
 function update(dt){
-  const L = LEVELS[level];
+  const L = LV;
+  if (endless){
+    L.speed = (ENDLESS.speed + Math.min(55, P.x / 500)) * (easy ? 0.85 : 1);   // a little faster the further JJ runs
+    if (gx < P.x + 2500) genEndless(P.x + 3500);
+    if (Math.floor(time * 60) % 60 === 0){   // forget the city far behind
+      const cut = camX - 500;
+      buildings = buildings.filter(b => b.x + b.w > cut); enemies = enemies.filter(e => e.alive && (e.bx === undefined ? e.x : e.bx) > cut);
+      tokens = tokens.filter(t => !t.got && t.x > cut); kittens = kittens.filter(k => k.x > cut || (k.got && k.fy !== undefined && k.fy < H + 40));
+      heartsUp = heartsUp.filter(h => h.x > cut); powerUps = powerUps.filter(u => u.x > cut);
+    }
+    const th = themeAt(P.x);
+    if (th !== lastTheme){ if (lastTheme) bigText(0.5, 125, th.name + '!', '#ffffff', 24, 2); lastTheme = th; }
+  }
   time += dt; if (inv > 0) inv -= dt; if (shootCd > 0) shootCd -= dt;
   const prevBottom = P.y + P.hh, prevRight = P.x + P.hw;
   if (shake > 0) shake -= dt;
@@ -372,7 +480,7 @@ function update(dt){
 
   // fell off the city
   if (P.y > H + 60){
-    hurt(true);
+    if (easy) popText(P.x, 200, 'WHOOPS!', '#ffffff', 20); else hurt(true);   // easy mode: falling costs no hearts
     const next = buildings.find(b => b.x + b.w > P.x + 20) || buildings[buildings.length-1];
     resetPlayer(Math.max(next.x + 30, P.x), next.top - P.hh - 2);
     inv = 2;
@@ -411,17 +519,36 @@ function update(dt){
   }
   // the Poo Monster boss, holding AJ and Momma in a cage
   if (L.boss && !boss && P.x > bossStartX){
-    boss = {x: P.x + 420, y: 130, hp: 10, max: 10, t: 0, drop: 2.2, n: 0, flash: 0, dead: false};
+    const hp = easy ? 7 : 10;
+    boss = {x: P.x + 420, y: 130, hp, max: hp, t: 0, drop: 2.2, n: 0, flash: 0, dead: false, angry: false, mode: 'float', mt: 0, stomp: 3};
     cage = {x: boss.x + 62, y: boss.y + 52, vy: 0, open: false};
-    bigText(0.5, 125, 'POO MONSTER!', '#e0a060', 30, 2.2); bigText(0.5, 160, 'Use WEB SHOT!', '#ffffff', 20, 2.6); snd('toot');
+    bigText(0.5, 125, bossName().toUpperCase() + '!', '#e0a060', 30, 2.2); bigText(0.5, 160, 'Use WEB SHOT!', '#ffffff', 20, 2.6);
+    if (!playLaugh()) snd('toot');
   }
   if (boss && !boss.dead){
     boss.t += dt; if (boss.flash > 0) boss.flash -= dt;
-    const tx = P.x + 290 + Math.sin(boss.t * 0.8) * 60, ty = 132 + Math.sin(boss.t * 1.7) * 28;
-    boss.x += (tx - boss.x) * Math.min(1, 2.5 * dt); boss.y += (ty - boss.y) * Math.min(1, 2.5 * dt);
-    cage.x = boss.x + 62; cage.y = boss.y + 52 + Math.sin(boss.t * 3) * 3;
-    boss.drop -= dt;
-    if (boss.drop <= 0){ boss.drop = boss.hp > 5 ? 2.0 : 1.6; boss.n++;
+    // at half health it gets angry and starts stomping the roof
+    if (!boss.angry && boss.hp <= boss.max / 2){ boss.angry = true; boss.stomp = 1.5; bigText(0.5, 125, 'IT\'S ANGRY!', '#ff6a4a', 30, 1.8); if (!playLaugh()) snd('toot'); shake = 0.3; }
+    let tx = P.x + 290 + Math.sin(boss.t * 0.8) * 60, ty = 132 + Math.sin(boss.t * 1.7) * 28;
+    if (boss.angry){
+      boss.mt += dt;
+      if (boss.mode === 'float'){ boss.stomp -= dt;
+        if (boss.stomp <= 0){ boss.mode = 'warn'; boss.mt = 0; bigText(0.5, 200, 'JUMP!', '#ffe14d', 34, 1); snd('toot'); } }
+      else if (boss.mode === 'warn'){ tx = P.x + 230; ty = 105 + Math.sin(boss.t * 30) * 3; if (boss.mt > 0.9){ boss.mode = 'dive'; boss.mt = 0; } }
+      else if (boss.mode === 'dive'){ tx = P.x + 230; ty = 200;
+        if (boss.y > 192){   // STOMP! anyone on the roof gets bounced
+          boss.mode = 'land'; boss.mt = 0; shake = 0.45; snd('hurt'); snd('squish');
+          burst(boss.x, 236, '#9be36b', 18); burst(boss.x, 236, '#8a5a2b', 12); popText(boss.x, 180, 'STOMP!', '#ffe14d', 30, 1);
+          if (P.ground && inv <= 0 && superT <= 0){ hurt(false); P.vy = -300; P.ground = false; }
+          for (const vx of [-110, -60]) enemies.push({type:'ball', x: boss.x - 30, y: 215, vx, vy: -260, alive:true});
+        } }
+      else if (boss.mode === 'land'){ tx = P.x + 230; ty = 200; if (boss.mt > 0.7){ boss.mode = 'float'; boss.mt = 0; boss.stomp = easy ? 6 : 4.5; } }
+    }
+    const fast = boss.mode === 'dive' ? 7 : 2.5;
+    boss.x += (tx - boss.x) * Math.min(1, fast * dt); boss.y += (ty - boss.y) * Math.min(1, fast * dt);
+    cage.x = boss.x + 62; cage.y = Math.min(240 - 22, boss.y + 52 + Math.sin(boss.t * 3) * 3);   // the cage rests on the roof during a stomp
+    if (boss.mode === 'float') boss.drop -= dt;
+    if (boss.drop <= 0){ boss.drop = boss.hp > boss.max / 2 ? 2.0 : 1.7; boss.n++;
       if (boss.n % 4 === 0){   // every fourth drop is a robot
         enemies.push({type:'thug', x: boss.x - 20, y: 240, min: boss.x - 260, max: boss.x + 40, dir: -1, alive:true});
         burst(boss.x - 20, 225, '#9b5cff', 10);
@@ -455,8 +582,10 @@ function update(dt){
 
   camX += ((P.x - viewW * 0.25) - camX) * Math.min(1, 6 * dt);
 
+  // the Poo Monster laughs as it flies past at the start of a level
+  if (!L.boss && !hints.laugh && time > 2.3){ hints.laugh = 1; playLaugh(); }
   // little hints on the first two levels
-  if (level <= 1 && !pops.some(p => p.sx !== undefined)){   // one hint at a time
+  if (!endless && level <= 1 &&!pops.some(p => p.sx !== undefined)){   // one hint at a time
     if (level === 0 && !hints.jump && buildings[1] && P.x > buildings[1].x - 240){ hints.jump = 1; bigText(0.5, 200, 'TAP to JUMP the gap!', '#ffffff', 22, 2); }
     if (level === 0 && !hints.shoot && enemies.some(e => e.alive && e.bx > P.x + 120 && e.bx < P.x + 330)){ hints.shoot = 1; bigText(0.5, 200, 'WEB SHOT the robots!', '#7dd3ff', 22, 2); }
     if (level === 1 && !hints.swing && time > 6){ hints.swing = 1; bigText(0.5, 200, 'Hold SWING to fly over big gaps!', '#ffffff', 20, 2.4); }
@@ -467,7 +596,7 @@ function update(dt){
     if (Math.random() < dt * 30) confetti();
     if (winT <= 0){ updHud(); levelDone(); return; }
   } else if (P.x > endX && P.ground){ winT = L.boss ? 3 : 2; snd('win');
-    if (L.boss){ bigText(0.5, 120, 'YOU SAVED AJ', '#ffd23f', 28, 3); bigText(0.5, 152, 'AND MOMMA!', '#ffd23f', 28, 3); }
+    if (L.boss){ bigText(0.5, 120, 'YOU SAVED ' + captive(), '#ffd23f', 28, 3); bigText(0.5, 152, 'AND MOMMA!', '#ffd23f', 28, 3); }
     else bigText(0.5, 130, 'YOU DID IT!', '#ffd23f', 32, 2);
     for (let i = 0; i < 25; i++) confetti(); }
   updHud();
@@ -494,7 +623,7 @@ function hitBoss(n){
     for (let i = 0; i < 4; i++){ burst(boss.x + rnd(-30, 30), boss.y + rnd(-20, 20), '#ffffff', 14); burst(boss.x, boss.y, '#8a5a2b', 14); burst(boss.x, boss.y, '#9be36b', 8); }
     for (const e of enemies) if ((e.type === 'ball' || e.type === 'thug') && e.alive && e.x > P.x){ e.alive = false; burst(e.bx, e.byy, '#ffffff', 6); }
     for (let i = 0; i < 40; i++) confetti();
-    bigText(0.5, 115, 'POO MONSTER', '#7dffb0', 28, 1.6); bigText(0.5, 147, 'IS FLUSHED!', '#7dffb0', 28, 1.6); snd('win'); snd('flush');
+    bigText(0.5, 115, bossName().toUpperCase(), '#7dffb0', 28, 1.6); bigText(0.5, 147, 'IS FLUSHED!', '#7dffb0', 28, 1.6); snd('win'); snd('flush');
     endX = cage.x - 90; flagX = Infinity;   // run to the cage to free AJ and Momma
   }
 }
@@ -523,9 +652,9 @@ function saveBest(){ if (score > best){ best = score; localStorage.setItem('jj_b
 let coinsAtStart = coinsTotal;
 function saveCoins(){
   save('jj_coins', coinsTotal);
-  const fresh = HOODIES.filter(h => h.need > coinsAtStart && h.need <= coinsTotal);
+  const fresh = HOODIES.concat(EXTRAS).filter(h => h.need > coinsAtStart && h.need <= coinsTotal);
   coinsAtStart = coinsTotal;
-  return fresh.length ? `<br><span style="color:#ffd23f;font-weight:900">New hoodie unlocked: ${fresh.map(h => h.name).join(', ')}!</span> Pick it on the menu.` : '';
+  return fresh.length ? `<br><span style="color:#ffd23f;font-weight:900">Unlocked: ${fresh.map(h => h.name).join(', ')}!</span> Wear it in Dress up.` : '';
 }
 const starLine = n => `<span style="font-size:34px;letter-spacing:4px">${'⭐'.repeat(n)}<span style="opacity:.25">${'⭐'.repeat(3 - n)}</span></span>`;
 function levelDone(){
@@ -536,40 +665,41 @@ function levelDone(){
   const unlock = saveCoins();
   if (level + 1 < LEVELS.length){
     const left = LEVELS.length - 1 - level;
-    msg('Level clear!', `${kit}<br>${LEVELS[level].name} is safe. Score: <b>${score}</b><br>The Poo Monster still has AJ and Momma! ${left === 1 ? 'Next stop: the Poo Monster!' : left + ' more levels to catch it.'}${unlock}`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
+    const bn = esc(bossName());
+    msg('Level clear!', `${kit}<br>${LEVELS[level].name} is safe. Score: <b>${score}</b><br>${bn} still has ${captive()} and Momma! ${left === 1 ? 'Next stop: ' + bn + '!' : left + ' more levels to catch it.'}${unlock}`, 'NEXT LEVEL', () => { hideMsg(); startLevel(level + 1); });
   } else {
     const nb = saveBest();
     let rb = '';
-    if (!rainbow){ rainbow = true; save('jj_rainbow', true); rb = '<br><span style="color:#ffd23f;font-weight:900">You won the RAINBOW hoodie!</span> Pick it on the menu.'; }
-    msg('Family saved!', `${kit}<br>JJ flushed the Poo Monster and saved AJ and Momma! Big hugs all around!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}${unlock}${rb}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
+    if (!rainbow){ rainbow = true; save('jj_rainbow', true);
+      rb = '<br><span style="color:#ffd23f;font-weight:900">You won the RAINBOW hoodie, you can now play as AJ, and ENDLESS RUN is open!</span>'; }
+    msg('Family saved!', `${kit}<br>${hero} flushed ${esc(bossName())} and saved ${captive()} and Momma! Big hugs all around!<br>Final score: <b>${score}</b>${nb ? '<br>New best score!' : ''}${unlock}${rb}`, 'PLAY AGAIN', () => { hideMsg(); newGame(); }, 'MENU', toTitle);
   }
 }
 function gameOver(){
+  if (endless){
+    const m = Math.floor(P.x / 10), nr = m > bestRun; saveCoins();
+    if (nr){ bestRun = m; save('jj_endless', m); }
+    msg('What a run!', `${hero} ran <b>${m} m</b> and rescued <b>${saved}</b> kitten${saved === 1 ? '' : 's'}.<br>${nr ? '<span style="color:#ffd23f;font-weight:900">New best run!</span>' : 'Best run: <b>' + bestRun + ' m</b>'}`,
+      'RUN AGAIN', () => { hideMsg(); hearts = MAXH; score = 0; startLevel(ENDLESS_I); }, 'MENU', toTitle);
+    return;
+  }
   const nb = saveBest(); saveCoins();
-  if (LEVELS[level].boss && boss){
+  if (LV.boss && boss){
     // reached the Poo Monster: try again right there instead of the whole level
     const kept = {saved};
-    msg('Oh no!', `The Poo Monster got JJ this time!<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}<br>Try again right at the Poo Monster!`,
+    msg('Oh no!', `${esc(bossName())} got ${hero} this time!<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}<br>Try again right at the ${esc(bossName())}!`,
       'TRY AGAIN', () => { hideMsg(); hearts = MAXH; score = Math.floor(score / 2); startLevel(level, kept); }, 'MENU', toTitle);
     return;
   }
-  msg('Oh no!', `JJ ran out of hearts on ${LEVELS[level].name}.<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`,
+  msg('Oh no!', `${hero} ran out of hearts on ${LEVELS[level].name}.<br>Score: <b>${score}</b>${nb ? '<br>New best score!' : ''}`,
     'TRY THIS LEVEL', () => { hideMsg(); hearts = MAXH; score = Math.floor(score / 2); startLevel(level); }, 'MENU', toTitle);
 }
 function toTitle(){ hideMsg(); saveCoins(); state = 'title'; showUI(false); refreshTitle(); $('title').classList.remove('hidden'); }
 function refreshTitle(){
   const kit = stars.reduce((a, b) => a + b, 0);
-  $('best').innerHTML = (best ? `Best score: <b>${best}</b> &middot; ` : '') + `Kittens rescued: <b>${kit} of ${LEVELS.length * 3}</b> &middot; Coins: <b>${coinsTotal}</b>`;
-  const box = $('hoodies'); box.innerHTML = '';
-  HOODIES.forEach((h, i) => {
-    const open = hoodieOpen(i), b = document.createElement('button');
-    b.className = 'swatch' + (i === hoodie ? ' sel' : '') + (open ? '' : ' locked');
-    b.style.background = h.rainbow ? 'linear-gradient(90deg,#ff3b4f,#ff8a1f,#ffd23f,#22b45a,#2a6cff,#9b5cff)' : h.c;
-    b.innerHTML = open ? h.name : h.rainbow ? `\u{1F512}<br><small>beat \u{1F4A9}</small>` : `\u{1F512}<br><small>${h.need}</small>`;
-    b.title = open ? h.name : h.rainbow ? 'Beat the Poo Monster' : `Collect ${h.need} coins`;
-    b.onclick = () => { if (!open) return; hoodie = i; save('jj_hoodie', i); refreshTitle(); };
-    box.appendChild(b);
-  });
+  $('best').innerHTML = (best ? `Best score: <b>${best}</b> &middot; ` : '') + `Kittens rescued: <b>${kit} of ${LEVELS.length * 3}</b> &middot; Coins: <b>${coinsTotal}</b>`
+    + (bestRun ? ` &middot; Best run: <b>${bestRun} m</b>` : '') + (easy ? ' &middot; <b>Easy mode</b>' : '');
+  refreshDress();
   // level buttons: play any level reached so far
   const lv = $('levels'); lv.innerHTML = '';
   LEVELS.forEach((L, i) => {
@@ -582,7 +712,73 @@ function refreshTitle(){
     b.onclick = () => { if (!open) return; audioOn(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(i); };
     lv.appendChild(b);
   });
+  // endless run, once the Poo Monster is beaten
+  const e = document.createElement('button');
+  e.className = 'btn lvlBtn green' + (rainbow ? '' : ' locked');
+  e.innerHTML = rainbow ? `♾️ ENDLESS<small>${bestRun ? 'best ' + bestRun + ' m' : 'run forever'}</small>` : `\u{1F512} ENDLESS<small>beat \u{1F4A9}</small>`;
+  e.onclick = () => { if (!rainbow) return; audioOn(); $('title').classList.add('hidden'); score = 0; hearts = MAXH; startLevel(ENDLESS_I); };
+  lv.appendChild(e);
 }
+
+// ---------- dress up: hero, hoodie and extras, with a live preview ----------
+function swatch(box, label, bg, sel, open, lockText, onPick){
+  const b = document.createElement('button');
+  b.className = 'swatch' + (sel ? ' sel' : '') + (open ? '' : ' locked');
+  b.style.background = bg; b.innerHTML = open ? label : `\u{1F512}<br><small>${lockText}</small>`;
+  b.onclick = () => { if (!open) return; onPick(); refreshTitle(); };
+  box.appendChild(b);
+}
+function refreshDress(){
+  const hb = $('heroes'); hb.innerHTML = '';
+  swatch(hb, 'JJ', '#2a6cff', hero === 'JJ', true, '', () => { hero = 'JJ'; save('jj_hero', 'JJ'); });
+  swatch(hb, 'AJ', '#f5a518', hero === 'AJ', rainbow, 'beat \u{1F4A9}', () => { hero = 'AJ'; save('jj_hero', 'AJ'); });
+  const box = $('hoodies'); box.innerHTML = '';
+  HOODIES.forEach((h, i) => swatch(box, h.name, h.rainbow ? 'linear-gradient(90deg,#ff3b4f,#ff8a1f,#ffd23f,#22b45a,#2a6cff,#9b5cff)' : h.c,
+    i === hoodie, hoodieOpen(i), h.rainbow ? 'beat \u{1F4A9}' : h.need, () => { hoodie = i; save('jj_hoodie', i); }));
+  const xb = $('extras'); xb.innerHTML = '';
+  EXTRAS.forEach((x, i) => swatch(xb, x.name, '#4a5490', i === extra, coinsTotal >= x.need, x.need, () => { extra = i; save('jj_extra', i); }));
+  drawPreview();
+}
+function drawPreview(){
+  const pc = $('preview'), pctx = pc.getContext('2d'), keep = ctx;
+  pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.clearRect(0, 0, pc.width, pc.height);
+  ctx = pctx; ctx.setTransform(3.3, 0, 0, 3.3, pc.width / 2 + 6, pc.height / 2 + 20);
+  try { drawHero(0, 0, {run: 0.4, cheer: true}); } finally { ctx = keep; }
+}
+$('dressBtn').onclick = () => { $('title').classList.add('hidden'); $('dress').classList.remove('hidden'); refreshDress(); };
+$('dressDone').onclick = () => { $('dress').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
+setInterval(() => { if (!$('dress').classList.contains('hidden')){ time = (time || 0) + 0.05; drawPreview(); } }, 50);
+
+// ---------- options: easy mode, the Poo Monster's name and laugh ----------
+const setEasyBtn = () => { $('easyBtn').textContent = 'Easy mode: ' + (easy ? 'ON' : 'OFF'); $('easyBtn').className = 'btn small ' + (easy ? 'green' : 'blue'); };
+$('easyBtn').onclick = () => { easy = !easy; save('jj_easy', easy); setEasyBtn(); };
+$('bossName').value = bossNm;
+$('bossName').oninput = () => { bossNm = $('bossName').value.slice(0, 14); save('jj_bossname', bossNm); };
+$('optBtn').onclick = () => { $('title').classList.add('hidden'); $('opts').classList.remove('hidden'); setEasyBtn(); $('bossName').value = bossNm; };
+$('optDone').onclick = () => { $('opts').classList.add('hidden'); $('title').classList.remove('hidden'); refreshTitle(); };
+$('playLaugh').onclick = () => { if (!laughURL){ $('recMsg').textContent = 'No laugh recorded yet. Press Record first!'; return; } const m = muted; muted = false; playLaugh(); muted = m; };
+$('delLaugh').onclick = () => { laughURL = ''; localStorage.removeItem('jj_laugh'); $('recMsg').textContent = 'Laugh deleted. The Poo Monster just toots now.'; };
+$('recBtn').onclick = async () => {
+  const say = t => { $('recMsg').textContent = t; };
+  if (!navigator.mediaDevices || !window.MediaRecorder){ say('Sorry, this phone cannot record here.'); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { say('The microphone was not allowed, so nothing was recorded.'); return; }
+  const rec = new MediaRecorder(stream), bits = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) bits.push(e.data); };
+  rec.onstop = () => {
+    stream.getTracks().forEach(t => t.stop());
+    const fr = new FileReader();
+    fr.onload = () => {
+      laughURL = fr.result;
+      try { localStorage.setItem('jj_laugh', laughURL); say('Got it! Press ▶ to hear it. The Poo Monster will laugh like that.'); }
+      catch (e) { say('That recording was too big to keep. Try a shorter laugh.'); }
+    };
+    fr.readAsDataURL(new Blob(bits, {type: rec.mimeType || 'audio/webm'}));
+  };
+  rec.start(); say('Recording... shout "HA HA HA!"');
+  $('recBtn').disabled = true;
+  setTimeout(() => { $('recBtn').disabled = false; if (rec.state !== 'inactive') rec.stop(); }, 2500);
+};
 function newGame(){ score = 0; hearts = MAXH; startLevel(0); }
 function togglePause(){
   if (state === 'play') msg('Paused', '', 'KEEP PLAYING', () => { hideMsg(); state = 'play'; showUI(true); last = performance.now(); }, 'MENU', toTitle);
@@ -598,6 +794,7 @@ refreshTitle();
 
 function updHud(){
   $('hearts').textContent = String.fromCharCode(0x2665).repeat(Math.max(0, hearts)) + String.fromCharCode(0x2661).repeat(Math.max(0, MAXH - hearts));
+  if (endless){ $('lvl').textContent = `Endless  ${Math.floor(P.x / 10)} m   \u{1F431} ${saved}`; $('score').textContent = score; return; }
   const pct = boss && !boss.dead ? 'BOSS!' : isFinite(endX) ? Math.min(100, Math.floor(P.x / endX * 100)) + '%' : Math.min(99, Math.floor(P.x / bossStartX * 100)) + '%';
   $('lvl').textContent = `Level ${level + 1}  ${pct}   \u{1F431} ${saved}/3`;
   $('score').textContent = score;
@@ -605,7 +802,7 @@ function updHud(){
 
 // ---------- drawing ----------
 function draw(){
-  const L = LEVELS[level];
+  const L = endless ? themeAt(P.x) : LV;
   ctx.setTransform(1,0,0,1,0,0);
   const g = ctx.createLinearGradient(0, 0, 0, cv.height);
   g.addColorStop(0, L.sky[0]); g.addColorStop(1, L.sky[1]);
@@ -692,7 +889,7 @@ function draw(){
     // rope from the Poo Monster's hand down to the cage
     ctx.strokeStyle = '#d9c7a0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(boss.x + 46, boss.y - 4); ctx.lineTo(cage.x, cage.y - 24); ctx.stroke();
     drawCage(cage.x, cage.y, false);
-    ctx.save(); ctx.translate(boss.x, boss.y); drawPooMonster(boss.flash > 0); ctx.restore();
+    ctx.save(); ctx.translate(boss.x, boss.y); drawPooMonster(boss.flash > 0, boss.angry); ctx.restore();
   } else if (cage) drawCage(cage.x, cage.y, cage.open);
   // web line
   if (P.swing){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P.x + 6, P.y - 10); ctx.lineTo(P.swing.ax, P.swing.ay); ctx.stroke();
@@ -758,14 +955,14 @@ function draw(){
     const bw = Math.min(260, viewW * 0.45), bx = viewW / 2 - bw / 2, by = 64;
     ctx.fillStyle = '#0009'; ctx.beginPath(); ctx.roundRect(bx - 4, by - 4, bw + 8, 22, 8); ctx.fill();
     ctx.fillStyle = '#9a6230'; ctx.beginPath(); ctx.roundRect(bx, by, bw * Math.max(0, boss.hp) / boss.max, 14, 6); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('POO MONSTER', viewW / 2, by + 11); ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(bossName().toUpperCase(), viewW / 2, by + 11); ctx.textAlign = 'left';
   }
   // level banner for the first moments of each level (the Poo Monster flies past right after)
   if (state === 'play' && time < 2.2){
     ctx.globalAlpha = Math.min(1, (2.2 - time) * 2);
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
     ctx.font = '900 30px system-ui,sans-serif'; ctx.lineWidth = 6; ctx.strokeStyle = '#1b2a6b'; ctx.fillStyle = '#fff';
-    const t1 = `Level ${level + 1}: ${L.name}`;
+    const t1 = endless ? 'Endless Run' : `Level ${level + 1}: ${L.name}`;
     ctx.strokeText(t1, viewW / 2, 120); ctx.fillText(t1, viewW / 2, 120);
     if (time > 0.8){ ctx.font = '900 40px system-ui,sans-serif'; ctx.fillStyle = '#ffd23f'; ctx.strokeText('GO!', viewW / 2, 168); ctx.fillText('GO!', viewW / 2, 168); }
     ctx.globalAlpha = 1; ctx.textAlign = 'left';
@@ -773,10 +970,25 @@ function draw(){
 }
 
 function drawJJ(){
-  const x = P.x, y = P.y;
+  drawHero(P.x, P.y, {
+    run: P.ground ? Math.sin(P.anim) : (P.climb ? Math.sin(time * 18) : 0.6),
+    swing: P.swing ? Math.atan2(P.swing.ax - P.x, -(P.swing.ay - P.y)) : null,
+    cheer: winT > 0, air: !P.ground && !P.climb,
+  });
+}
+// the hero (JJ or AJ) with the hoodie and extra picked in Dress up
+function drawHero(x, y, o){
   ctx.save(); ctx.translate(x, y);
-  if (P.swing){ const a = Math.atan2(P.swing.ax - x, -(P.swing.ay - y)); ctx.rotate(a * 0.6); }
-  const run = P.ground ? Math.sin(P.anim) : (P.climb ? Math.sin(time * 18) : 0.6);
+  if (o.swing !== null && o.swing !== undefined) ctx.rotate(o.swing * 0.6);
+  const run = o.run, aj = hero === 'AJ', ex = EXTRAS[extra] ? EXTRAS[extra].name : 'None';
+  if (aj){ ctx.translate(0, 2); ctx.scale(0.9, 0.9); }   // AJ is a bit smaller
+  // cape flapping behind
+  if (ex === 'Cape'){
+    const f = Math.sin(time * 12) * 3 + (o.air ? 4 : 0);
+    ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.moveTo(-6, -8); ctx.lineTo(6, -8);
+    ctx.quadraticCurveTo(-4, 4, -20 - f, 10 + f * 0.5); ctx.lineTo(-14 - f, 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, -8, 2.2, 0, 7); ctx.fill();
+  }
   // legs (dark jeans) + red sneakers
   ctx.strokeStyle = '#26314f'; ctx.lineWidth = 6; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(-3, 6); ctx.lineTo(-3 + run * 7, 15); ctx.moveTo(3, 6); ctx.lineTo(3 - run * 7, 15); ctx.stroke();
@@ -796,18 +1008,34 @@ function drawJJ(){
   // arms
   ctx.strokeStyle = arm; ctx.lineWidth = 5;
   ctx.beginPath();
-  if (winT > 0){ const w = Math.sin(time * 14) * 3; ctx.moveTo(4, -5); ctx.lineTo(10, -17 + w); ctx.moveTo(-4, -5); ctx.lineTo(-10, -17 - w); }   // cheering
-  else if (P.swing){ ctx.moveTo(4, -5); ctx.lineTo(8, -16); ctx.moveTo(-4, -5); ctx.lineTo(-9, 1); }
+  if (o.cheer){ const w = Math.sin(time * 14) * 3; ctx.moveTo(4, -5); ctx.lineTo(10, -17 + w); ctx.moveTo(-4, -5); ctx.lineTo(-10, -17 - w); }   // cheering
+  else if (o.swing !== null && o.swing !== undefined){ ctx.moveTo(4, -5); ctx.lineTo(8, -16); ctx.moveTo(-4, -5); ctx.lineTo(-9, 1); }
   else { ctx.moveTo(-6, -5); ctx.lineTo(-6 - run * 6, 4); ctx.moveTo(6, -5); ctx.lineTo(6 + run * 6, 4); }
   ctx.stroke();
   // head
   ctx.fillStyle = '#f2c79d'; ctx.beginPath(); ctx.arc(0, -15, 8, 0, 7); ctx.fill();
   ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.arc(0, -18, 8, Math.PI * 1.05, Math.PI * 1.95); ctx.fill(); // hair
-  // red eye mask
-  ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.roundRect(-8, -18, 16, 6, 3); ctx.fill();
-  ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.moveTo(-8, -16); ctx.lineTo(-14, -19 + Math.sin(time * 14) * 2); ctx.lineTo(-13, -13); ctx.fill(); // mask tails
+  if (aj){ ctx.beginPath(); ctx.moveTo(-2, -25); ctx.lineTo(1, -30); ctx.lineTo(3, -25); ctx.fill(); }   // AJ's little hair tuft
+  // eye mask: red for JJ, yellow for AJ
+  const mk = aj ? '#ffd23f' : '#e0243a';
+  ctx.fillStyle = mk; ctx.beginPath(); ctx.roundRect(-8, -18, 16, 6, 3); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-8, -16); ctx.lineTo(-14, -19 + Math.sin(time * 14) * 2); ctx.lineTo(-13, -13); ctx.fill(); // mask tails
   ctx.fillStyle = '#fff'; ctx.fillRect(1, -17, 4, 3); ctx.fillRect(-4, -17, 3, 3);
   ctx.fillStyle = '#7a3b1f'; ctx.fillRect(-1, -10, 4, 1.5); // smile
+  // hats
+  if (ex === 'Cap'){
+    ctx.fillStyle = '#e0243a'; ctx.beginPath(); ctx.arc(0, -19, 8.5, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-14, -20, 8, 3);   // backwards brim
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -27, 1.6, 0, 7); ctx.fill();
+  } else if (ex === 'Bunny ears'){
+    ctx.fillStyle = '#ffffff'; const wig = Math.sin(time * 8) * 0.15;
+    for (const s of [-1, 1]){ ctx.save(); ctx.translate(s * 4, -22); ctx.rotate(s * 0.2 + wig);
+      ctx.beginPath(); ctx.ellipse(0, -8, 3.2, 9, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ff9fc0'; ctx.beginPath(); ctx.ellipse(0, -8, 1.5, 6, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.restore(); }
+  } else if (ex === 'Crown'){
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(-8, -21); ctx.lineTo(-8, -29); ctx.lineTo(-4, -25); ctx.lineTo(0, -31); ctx.lineTo(4, -25); ctx.lineTo(8, -29); ctx.lineTo(8, -21); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff3b4f'; ctx.beginPath(); ctx.arc(0, -24, 1.6, 0, 7); ctx.fill();
+  }
   ctx.restore();
 }
 function drawKitten(x, y, bubble){
@@ -851,8 +1079,13 @@ function drawLittlePoo(x, y, dir){
   ctx.restore();
 }
 // the big Poo Monster, drawn around (0, 0); its right hand holds the rope at (46, -4)
-function drawPooMonster(flash){
-  const wob = Math.sin(time * 3) * 2;
+function drawPooMonster(flash, angry){
+  const wob = Math.sin(time * (angry ? 7 : 3)) * 2;
+  if (angry){   // angry: puffs of steam
+    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.5;
+    for (const s of [-1, 1]){ const k = (time * 2 + (s > 0 ? 0.5 : 0)) % 1; ctx.beginPath(); ctx.arc(s * (26 + k * 14), -30 - k * 18, 4 + k * 6, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
   // stinky green cloud it floats on
   ctx.fillStyle = '#9be36b'; ctx.globalAlpha = 0.55;
   ctx.beginPath(); ctx.arc(-24, 36, 12, 0, 7); ctx.arc(0, 40, 15, 0, 7); ctx.arc(24, 36, 12, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
@@ -864,7 +1097,7 @@ function drawPooMonster(flash){
   ctx.strokeStyle = flash ? '#fff' : '#7a4a1e'; ctx.lineWidth = 7;
   ctx.beginPath(); ctx.moveTo(-34, 12 + wob); ctx.lineTo(-48, -2 + Math.sin(time * 5) * 5); ctx.moveTo(34, 12 + wob); ctx.lineTo(46, -4); ctx.stroke();
   // three swirls of poo
-  const c1 = flash ? '#ffffff' : '#7a4a1e', c2 = flash ? '#ffffff' : '#9c6430';
+  const c1 = flash ? '#ffffff' : angry ? '#8a3a1e' : '#7a4a1e', c2 = flash ? '#ffffff' : angry ? '#b0502a' : '#9c6430';
   ctx.fillStyle = c1;
   ctx.beginPath(); ctx.ellipse(0, 18 + wob, 40, 16, 0, 0, 7); ctx.fill();
   ctx.beginPath(); ctx.ellipse(0, 0 + wob, 31, 14, 0, 0, 7); ctx.fill();
@@ -874,26 +1107,27 @@ function drawPooMonster(flash){
   ctx.beginPath(); ctx.ellipse(-16, 12 + wob, 12, 4, -0.2, 0, 7); ctx.ellipse(-10, -6 + wob, 9, 3.5, -0.2, 0, 7); ctx.ellipse(-6, -21 + wob, 6, 2.5, -0.2, 0, 7); ctx.fill();
   // big googly eyes looking at JJ, and grumpy eyebrows
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-12, -3 + wob, 9, 0, 7); ctx.arc(12, -3 + wob, 9, 0, 7); ctx.fill();
-  ctx.fillStyle = '#1b1240'; ctx.beginPath(); ctx.arc(-15 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.arc(9 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.fill();
+  ctx.fillStyle = angry ? '#e0243a' : '#1b1240'; ctx.beginPath(); ctx.arc(-15 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.arc(9 + Math.sin(time * 2), -2 + wob, 4, 0, 7); ctx.fill();
   ctx.strokeStyle = '#3a1e08'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-22, -15 + wob); ctx.lineTo(-6, -11 + wob); ctx.moveTo(22, -15 + wob); ctx.lineTo(6, -11 + wob); ctx.stroke();
   // big silly grin with a tongue
   ctx.fillStyle = '#3a1e08'; ctx.beginPath(); ctx.moveTo(-16, 13 + wob); ctx.quadraticCurveTo(0, 34 + wob, 16, 13 + wob); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillRect(-10, 13 + wob, 5, 4); ctx.fillRect(5, 13 + wob, 5, 4);
   ctx.fillStyle = '#ff7a9a'; ctx.beginPath(); ctx.ellipse(2, 21 + wob, 5, 3, 0, 0, 7); ctx.fill();
 }
-// AJ: JJ's little brother (feet at y)
-function drawAJ(x, y, cheer){
+// a kid in the cage (feet at y): AJ in his yellow t-shirt, or JJ in a blue hoodie and red mask when AJ is the hero
+function drawKid(who, x, y, cheer){
   ctx.save(); ctx.translate(x, y);
-  const w = Math.sin(time * 14) * 2;
+  const w = Math.sin(time * 14) * 2, shirt = who === 'JJ' ? '#2a6cff' : '#ffd23f';
   ctx.strokeStyle = '#2c5aa0'; ctx.lineWidth = 4; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(-2, -7); ctx.lineTo(-3, 0); ctx.moveTo(2, -7); ctx.lineTo(3, 0); ctx.stroke();   // legs
-  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.roundRect(-5, -16, 10, 10, 3); ctx.fill();   // yellow t-shirt
-  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.fillStyle = shirt; ctx.beginPath(); ctx.roundRect(-5, -16, 10, 10, 3); ctx.fill();
+  ctx.strokeStyle = shirt; ctx.lineWidth = 3; ctx.beginPath();
   if (cheer){ ctx.moveTo(-4, -14); ctx.lineTo(-8, -22 + w); ctx.moveTo(4, -14); ctx.lineTo(8, -22 - w); }
   else { ctx.moveTo(-4, -14); ctx.lineTo(-7, -9); ctx.moveTo(4, -14); ctx.lineTo(7, -9); }
   ctx.stroke();
   ctx.fillStyle = '#f2c79d'; ctx.beginPath(); ctx.arc(0, -21, 5.5, 0, 7); ctx.fill();
   ctx.fillStyle = '#5a3418'; ctx.beginPath(); ctx.arc(0, -23, 5.5, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+  if (who === 'JJ'){ ctx.fillStyle = '#e0243a'; ctx.fillRect(-5.5, -23, 11, 3); }   // JJ's red mask
   ctx.fillStyle = '#1b1240'; ctx.fillRect(-2.5, -22, 1.6, 1.6); ctx.fillRect(1, -22, 1.6, 1.6);
   ctx.fillStyle = '#7a3b1f'; ctx.beginPath(); ctx.arc(0, -19.5, 1.8, 0, Math.PI); ctx.fill();
   ctx.restore();
@@ -920,9 +1154,9 @@ function drawMomma(x, y, cheer){
 function drawCage(x, y, open){
   ctx.save(); ctx.translate(x, y);
   if (!open){
-    drawMomma(-8, 21, Math.floor(time * 2) % 2 === 0); drawAJ(9, 21, Math.floor(time * 2 + 1) % 2 === 0);
+    drawMomma(-8, 21, Math.floor(time * 2) % 2 === 0); drawKid(captive(), 9, 21, Math.floor(time * 2 + 1) % 2 === 0);
     ctx.fillStyle = '#fff'; ctx.font = '900 12px system-ui,sans-serif'; ctx.textAlign = 'center';
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5); ctx.fillText('HELP JJ!', 0, -30); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5); ctx.fillText('HELP ' + hero + '!', 0, -30); ctx.globalAlpha = 1; ctx.textAlign = 'left';
   }
   ctx.strokeStyle = '#c7ccd8'; ctx.lineWidth = 2.5;
   ctx.strokeRect(-20, -22, 40, 44);
@@ -933,7 +1167,7 @@ function drawCage(x, y, open){
   ctx.restore();
   if (open){
     const j = winT > 0 ? Math.abs(Math.sin(time * 9)) * 8 : 0, j2 = winT > 0 ? Math.abs(Math.sin(time * 9 + 1.5)) * 8 : 0;
-    drawMomma(x + 32, y + 22 - j, winT > 0); drawAJ(x + 50, y + 22 - j2, winT > 0);
+    drawMomma(x + 32, y + 22 - j, winT > 0); drawKid(captive(), x + 50, y + 22 - j2, winT > 0);
     if (winT > 0){ ctx.fillStyle = '#ff3b4f'; ctx.font = '900 16px system-ui,sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('♥', x + 40, y - 22 - Math.sin(time * 4) * 4); ctx.textAlign = 'left'; }
   }
