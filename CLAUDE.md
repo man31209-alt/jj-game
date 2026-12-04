@@ -21,6 +21,7 @@ Live at https://man31209-alt.github.io/jj-game/ (GitHub Pages serves this repo's
 Matthew should not have to upload files through the GitHub website any more.
 
 ## Code map (`index.html`)
+- v9 changes: no on-screen buttons (tap = jump, tap in air = swing, auto web shots), easy mode default, kittens are squishy dumplings (`kittens`/`saved`/`team`, `drawDumpling`), coins are chips/cookies (`jj_coins`).
 - `LEVELS` (7 levels) plus endless mode (level index 7). `LV` is the per-level copy adjusted for easy mode; `themeAt(x)` picks the look in endless.
 - `update(dt)` / `draw()` game loop; `startLevel(i)`; `msg()`/`hideMsg()` overlays; `$('id')` element helper.
 - Hero: `drawHero`/`drawJJ`, `hero` (`JJ` or `AJ`), `captive()` is whoever is in the cage, `drawKid`.

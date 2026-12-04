@@ -1,6 +1,6 @@
 // Offline support. Bump CACHE (jj-vNN) on every release or phones keep the old version.
 // Files are always fetched fresh from the site (no 10-minute browser cache); the saved copy is only used offline.
-const CACHE = 'jj-v8';
+const CACHE = 'jj-v9';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'no-cache'})))));
