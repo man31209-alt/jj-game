@@ -13,7 +13,8 @@ Open the link on your phone, turn it sideways, and use **Add to Home Screen**. A
 - Land on a robot to bop it. Run into a tall building to climb it.
 - Grab the floating hearts to get a heart back.
 - Jump into the web bubbles to rescue the kittens: 3 per level, one star each.
-- Coins are kept between games and unlock new hoodie colours on the menu (Green 80, Orange 200, Pink 350, Gold 550).
+- Coins are kept between games and unlock new hoodie colours on the menu (Green 80, Orange 200, Pink 350, Gold 550). Beat the Poo Monster to win the Rainbow hoodie.
+- If JJ runs out of hearts during the Poo Monster fight, TRY AGAIN starts right at the Poo Monster.
 - The speaker button turns music and sound on and off.
 - Keyboard: Space/Up jump, S or Shift swing, F shoot, P pause
 
